@@ -699,6 +699,7 @@ export function createCombatSimulation({
     const grazeDistSq = PLAYER_CONFIG.grazeRadius ** 2;
     for (let i = state.enemyBullets.length - 1; i >= 0; i -= 1) {
       const b = state.enemyBullets[i];
+      if (!b) continue;
       b.x += b.vx * dt;
       b.z += b.vz * dt;
       b.life -= dt;
@@ -718,6 +719,8 @@ export function createCombatSimulation({
       if (d2 <= (b.radius + PLAYER_CONFIG.hitRadius) ** 2) {
         state.enemyBullets.splice(i, 1);
         damagePlayer(`HIT BY ${b.sourceLabel}`);
+        if (state.mode !== 'playing') break;
+        i = Math.min(i, state.enemyBullets.length);
         continue;
       }
 

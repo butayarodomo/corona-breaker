@@ -19,6 +19,10 @@ let activeCanvas = document.getElementById('game-canvas');
 const hudRoot = document.getElementById('hud-root');
 
 function initWebGLRenderer(targetCanvas) {
+  const probe = document.createElement('canvas');
+  if (!probe.getContext('webgl2') && !probe.getContext('webgl')) {
+    return null;
+  }
   const attempts = [
     { antialias: true, powerPreference: 'high-performance' },
     { antialias: false, powerPreference: 'default' },
@@ -183,6 +187,7 @@ if (shotParam) {
 } else {
   let lastTime = performance.now();
   function frame(now) {
+    requestAnimationFrame(frame);
     const dt = Math.max(0, Math.min((now - lastTime) / 1000, 0.05));
     lastTime = now;
     if (dt > 0 && dt < 0.5) {
@@ -191,7 +196,6 @@ if (shotParam) {
     sim.update(dt);
     hud.update(sim.state, scoring.state, audio.isMuted());
     renderCurrentFrame();
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 }
