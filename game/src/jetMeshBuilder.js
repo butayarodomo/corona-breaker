@@ -1,14 +1,10 @@
-// Fluid aerodynamic Valkyrie-7 Interceptor: curved LERX body, variable-sweep wings, flaps, and GLSL afterburners.
+// Realistic modern twin-tail multirole fighter jet (F/A-18E / F-15E inspired) with zero-overlap geometry.
 
 import * as THREE from 'three';
-import { PALETTE } from './gameConfig.js';
 
-function createAfterburnerShader() {
+function createRealisticAfterburnerShader() {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uBoost: { value: 0 },
-    },
+    uniforms: { uTime: { value: 0 }, uBoost: { value: 0 } },
     vertexShader: `
       varying vec2 vUv;
       varying vec3 vNormalV;
@@ -29,13 +25,16 @@ function createAfterburnerShader() {
       varying vec3 vViewPos;
       void main() {
         float axial = clamp(vUv.y, 0.0, 1.0);
-        float diamonds = 0.55 + 0.45 * sin(axial * 24.0 + uTime * 38.0);
+        float diamonds = 0.55 + 0.45 * sin(axial * 28.0 + uTime * 42.0);
         float rim = clamp(abs(dot(normalize(vNormalV + vec3(1e-5)), normalize(vViewPos + vec3(1e-5)))), 0.0, 1.0);
-        float core = pow(max(0.0001, rim), 1.4);
-        vec3 baseCol = mix(vec3(0.12, 0.72, 1.0), vec3(0.95, 0.98, 1.0), core * diamonds);
-        baseCol = mix(baseCol, vec3(1.0, 0.85, 0.42), uBoost * (1.0 - axial) * 0.4);
-        float alpha = smoothstep(0.0, 0.2, axial) * pow(max(0.0001, axial), 0.75) * (0.45 + 0.55 * core);
-        gl_FragColor = vec4(baseCol, alpha * 0.92);
+        float core = pow(max(0.0001, rim), 1.5);
+        vec3 outerFlame = mix(vec3(0.96, 0.42, 0.08), vec3(1.0, 0.78, 0.34), diamonds);
+        vec3 throatBlue = vec3(0.55, 0.75, 1.0);
+        vec3 col = mix(outerFlame, vec3(1.0, 0.96, 0.85), core * diamonds);
+        col = mix(col, throatBlue, (1.0 - smoothstep(0.55, 0.98, axial)) * 0.25);
+        float boostGlow = 0.55 + 0.45 * uBoost;
+        float alpha = smoothstep(0.0, 0.18, axial) * pow(max(0.0001, axial), 0.85) * (0.42 + 0.58 * core) * boostGlow;
+        gl_FragColor = vec4(col, alpha * 0.88);
       }
     `,
     transparent: true,
@@ -45,199 +44,240 @@ function createAfterburnerShader() {
   });
 }
 
+function buildMissilesAndOrdnance(mats) {
+  const mBodyGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.004, -0.62), new THREE.Vector2(0.044, -0.44),
+    new THREE.Vector2(0.046, 0.52), new THREE.Vector2(0.04, 0.56),
+  ], 12);
+  mBodyGeo.rotateX(Math.PI / 2);
+  const mSeekerGeo = new THREE.ConeGeometry(0.036, 0.18, 10);
+  mSeekerGeo.rotateX(-Math.PI / 2);
+  const mFinGeo = new THREE.BoxGeometry(0.16, 0.012, 0.12);
+
+  function createMissileMesh() {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(mBodyGeo, mats.missileWhite);
+    const tip = new THREE.Mesh(mSeekerGeo, mats.ordnanceDark);
+    tip.position.z = -0.52;
+    const f1 = new THREE.Mesh(mFinGeo, mats.ordnanceDark);
+    f1.position.z = 0.44;
+    const f2 = new THREE.Mesh(mFinGeo, mats.ordnanceDark);
+    f2.position.z = 0.44;
+    f2.rotation.z = Math.PI / 2;
+    g.add(body, tip, f1, f2);
+    return g;
+  }
+
+  return { createMissileMesh };
+}
+
 export function buildValkyrieJet(library) {
   const { mats } = library;
   const root = new THREE.Group();
   const hull = new THREE.Group();
   root.add(hull);
 
-  // 1. Curved LERX blended fuselage body (nose at -Z, nozzles at +Z)
-  const fuseShape = new THREE.Shape();
-  fuseShape.moveTo(0, -2.75);
-  fuseShape.quadraticCurveTo(0.45, -1.65, 0.62, -0.65);
-  fuseShape.quadraticCurveTo(0.92, -0.05, 0.88, 0.82);
-  fuseShape.quadraticCurveTo(0.76, 1.48, 0.48, 1.78);
-  fuseShape.lineTo(0, 1.9);
-  fuseShape.lineTo(-0.48, 1.78);
-  fuseShape.quadraticCurveTo(-0.76, 1.48, -0.88, 0.82);
-  fuseShape.quadraticCurveTo(-0.92, -0.05, -0.62, -0.65);
-  fuseShape.quadraticCurveTo(-0.45, -1.65, 0, -2.75);
-
-  const fuseGeo = new THREE.ExtrudeGeometry(fuseShape, {
-    depth: 0.34,
-    bevelEnabled: true,
-    bevelThickness: 0.16,
-    bevelSize: 0.12,
-    bevelSegments: 5,
-    curveSegments: 16,
-  });
+  // 1. Main Lathe fuselage (nose joint at z=-1.75, aft deck at z=+2.15) + pointed composite radome
+  const fusePts = [
+    new THREE.Vector2(0.24, -1.75), new THREE.Vector2(0.35, -1.05),
+    new THREE.Vector2(0.42, -0.15), new THREE.Vector2(0.41, 1.15),
+    new THREE.Vector2(0.34, 2.15),
+  ];
+  const fuseGeo = new THREE.LatheGeometry(fusePts, 24);
   fuseGeo.rotateX(Math.PI / 2);
-  fuseGeo.translate(0, 0.18, 0);
-  const fuselage = new THREE.Mesh(fuseGeo, mats.heroCeramic);
+  fuseGeo.scale(1.06, 0.78, 1.0);
+  const fuselage = new THREE.Mesh(fuseGeo, mats.heroUpper);
   fuselage.castShadow = true;
   hull.add(fuselage);
 
-  // Tapered Lathe radome nosecone
   const nosePts = [
-    new THREE.Vector2(0.005, 1.2),
-    new THREE.Vector2(0.18, 0.65),
-    new THREE.Vector2(0.38, 0.0),
-    new THREE.Vector2(0.44, -0.35),
+    new THREE.Vector2(0.008, -3.08), new THREE.Vector2(0.11, -2.55),
+    new THREE.Vector2(0.19, -2.1), new THREE.Vector2(0.242, -1.73),
   ];
-  const noseGeo = new THREE.LatheGeometry(nosePts, 24);
-  noseGeo.rotateX(-Math.PI / 2);
-  const nose = new THREE.Mesh(noseGeo, mats.heroCobalt);
-  nose.position.set(0, 0.06, -2.15);
-  hull.add(nose);
+  const noseGeo = new THREE.LatheGeometry(nosePts, 20);
+  noseGeo.rotateX(Math.PI / 2);
+  noseGeo.scale(1.06, 0.78, 1.0);
+  const radome = new THREE.Mesh(noseGeo, mats.radomeDark);
+  radome.castShadow = true;
+  hull.add(radome);
 
-  // 2. True swept-back variable-sweep curved delta wings + articulated ailerons + wingtip anchors
+  // Pitot probe on nose tip
+  const pitotGeo = new THREE.CylinderGeometry(0.008, 0.014, 0.24, 8);
+  pitotGeo.rotateX(Math.PI / 2);
+  const pitot = new THREE.Mesh(pitotGeo, mats.titaniumNozzle);
+  pitot.position.set(0, 0, -3.18);
+  hull.add(pitot);
+
+  // 2. Twin conformal engine nacelles & cheek air intakes (flush with sides)
+  const nacGeo = new THREE.CylinderGeometry(0.22, 0.23, 2.85, 16);
+  nacGeo.rotateX(Math.PI / 2);
+  const intakeOuterGeo = new THREE.BoxGeometry(0.26, 0.34, 1.15);
+  const intakeMouthGeo = new THREE.BoxGeometry(0.2, 0.24, 0.04);
+  for (const s of [-1, 1]) {
+    const nac = new THREE.Mesh(nacGeo, mats.heroLower);
+    nac.position.set(s * 0.33, -0.02, 0.72);
+    const intakeBox = new THREE.Mesh(intakeOuterGeo, mats.heroUpper);
+    intakeBox.position.set(s * 0.45, -0.04, -0.35);
+    const mouth = new THREE.Mesh(intakeMouthGeo, mats.intakeDark);
+    mouth.position.set(s * 0.45, -0.04, -0.93);
+    hull.add(nac, intakeBox, mouth);
+  }
+
+  // LERX strakes blending nose sides cleanly into wing roots
+  const lerxShape = new THREE.Shape();
+  lerxShape.moveTo(0.24, -1.45);
+  lerxShape.quadraticCurveTo(0.55, -0.95, 0.64, -0.32);
+  lerxShape.lineTo(0.26, -0.22);
+  lerxShape.closePath();
+  const lerxGeo = new THREE.ExtrudeGeometry(lerxShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+  lerxGeo.translate(0, 0, -0.035);
+  lerxGeo.rotateX(Math.PI / 2);
+  for (const s of [-1, 1]) {
+    const lx = new THREE.Mesh(lerxGeo, mats.heroUpper);
+    if (s < 0) lx.scale.x = -1;
+    lx.position.y = 0.04;
+    hull.add(lx);
+  }
+
+  // 3. Framed bubble canopy + cockpit headrest
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.22), mats.ordnanceDark);
+  seat.position.set(0, 0.26, -1.0);
+  const canopyGeo = new THREE.SphereGeometry(0.26, 20, 14);
+  canopyGeo.scale(0.84, 0.72, 2.55);
+  const canopy = new THREE.Mesh(canopyGeo, mats.canopyGlass);
+  canopy.position.set(0, 0.28, -1.06);
+  const bowGeo = new THREE.TorusGeometry(0.185, 0.022, 8, 16, Math.PI);
+  const canopyBow = new THREE.Mesh(bowGeo, mats.ordnanceDark);
+  canopyBow.position.set(0, 0.25, -1.32);
+  hull.add(seat, canopy, canopyBow);
+
+  // 4. Swept trapezoidal main wings + articulated ailerons + underwing & tip ordnance
   const wingShape = new THREE.Shape();
-  wingShape.moveTo(0.0, -0.42);
-  wingShape.quadraticCurveTo(1.25, 0.25, 2.45, 1.15);
-  wingShape.lineTo(2.22, 1.48);
-  wingShape.quadraticCurveTo(1.15, 0.92, 0.0, 0.62);
+  wingShape.moveTo(0, -0.46);
+  wingShape.lineTo(1.86, 0.26);
+  wingShape.lineTo(1.86, 0.82);
+  wingShape.lineTo(0, 0.78);
   wingShape.closePath();
-
-  const wingGeo = new THREE.ExtrudeGeometry(wingShape, {
-    depth: 0.09,
-    bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.04,
-    bevelSegments: 4,
-    curveSegments: 14,
-  });
+  const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 3 });
+  wingGeo.translate(0, 0, -0.035);
   wingGeo.rotateX(Math.PI / 2);
 
-  const wingPivots = [];
+  const aileronGeo = new THREE.BoxGeometry(0.88, 0.04, 0.16);
+  const railGeo = new THREE.BoxGeometry(0.06, 0.06, 0.82);
+  const pylonGeo = new THREE.BoxGeometry(0.06, 0.18, 0.56);
+  const { createMissileMesh } = buildMissilesAndOrdnance(mats);
+
   const ailerons = [];
   const wingtipLeft = new THREE.Object3D();
   const wingtipRight = new THREE.Object3D();
 
-  for (const side of [-1, 1]) {
+  for (const s of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.56, 0.06, 0.18);
-
-    const wing = new THREE.Mesh(wingGeo, mats.heroCeramic);
-    if (side < 0) wing.scale.x = -1;
+    pivot.position.set(s * 0.56, 0.02, 0.08);
+    const wing = new THREE.Mesh(wingGeo, mats.heroUpper);
+    if (s < 0) wing.scale.x = -1;
     wing.castShadow = true;
 
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.06, 0.16), mats.heroCobalt);
-    stripe.position.set(side * 1.18, 0.03, 0.56);
-    stripe.rotation.y = -side * 0.52;
+    const sqBar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.02, 0.12), mats.heroTrim);
+    sqBar.position.set(s * 0.95, 0.052, 0.42);
+    sqBar.rotation.y = -s * 0.34;
 
-    const aileron = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.05, 0.22), mats.gildedBronze);
-    aileron.position.set(side * 1.35, 0.01, 0.92);
-    aileron.rotation.y = -side * 0.48;
+    const aileron = new THREE.Mesh(aileronGeo, mats.heroLower);
+    aileron.position.set(s * 1.15, 0.0, 0.92);
+    aileron.rotation.y = -s * 0.03;
 
-    const tipBeacon = new THREE.Object3D();
-    tipBeacon.position.set(side * 2.38, 0.02, 1.34);
+    // Wingtip launch rail + AIM-9X
+    const rail = new THREE.Mesh(railGeo, mats.ordnanceDark);
+    rail.position.set(s * 1.9, 0.0, 0.54);
+    const tipMissile = createMissileMesh();
+    tipMissile.position.set(s * 1.98, 0.0, 0.5);
 
-    pivot.add(wing, stripe, aileron, tipBeacon);
+    // Mid-wing pylon + AIM-120 AMRAAM cleanly mounted below wing underside
+    const pylon = new THREE.Mesh(pylonGeo, mats.ordnanceDark);
+    pylon.position.set(s * 0.96, -0.14, 0.36);
+    const wingMissile = createMissileMesh();
+    wingMissile.position.set(s * 0.96, -0.27, 0.32);
+
+    const tipAnchor = new THREE.Object3D();
+    tipAnchor.position.set(s * 1.98, 0.0, 1.05);
+
+    pivot.add(wing, sqBar, aileron, rail, tipMissile, pylon, wingMissile, tipAnchor);
     hull.add(pivot);
-    wingPivots.push(pivot);
     ailerons.push(aileron);
-    if (side < 0) wingtipLeft.parentAnchor = tipBeacon;
-    else wingtipRight.parentAnchor = tipBeacon;
+    if (s < 0) wingtipLeft.parentAnchor = tipAnchor;
+    else wingtipRight.parentAnchor = tipAnchor;
   }
 
-  // 3. Swept trapezoidal canted twin tail fins + dynamic horizontal stabilators
+  // Centerline pylon + streamlined external drop tank
+  const bellyPylon = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.72), mats.ordnanceDark);
+  bellyPylon.position.set(0, -0.35, 0.18);
+  const tankPts = [
+    new THREE.Vector2(0.005, -0.95), new THREE.Vector2(0.11, -0.6),
+    new THREE.Vector2(0.15, 0.0), new THREE.Vector2(0.12, 0.68), new THREE.Vector2(0.005, 0.98),
+  ];
+  const tankGeo = new THREE.LatheGeometry(tankPts, 16);
+  tankGeo.rotateX(Math.PI / 2);
+  const dropTank = new THREE.Mesh(tankGeo, mats.heroLower);
+  dropTank.position.set(0, -0.57, 0.18);
+  hull.add(bellyPylon, dropTank);
+
+  // 5. Twin canted swept-back vertical stabilizers + outboard horizontal stabilators
   const finShape = new THREE.Shape();
-  finShape.moveTo(0, 0);
-  finShape.quadraticCurveTo(0.32, 0.12, 0.65, 0.0);
-  finShape.lineTo(1.12, 1.05);
-  finShape.quadraticCurveTo(0.72, 1.12, 0.52, 1.02);
+  finShape.moveTo(-0.48, 0);
+  finShape.lineTo(0.45, 0);
+  finShape.lineTo(0.76, 0.96);
+  finShape.lineTo(0.28, 0.96);
   finShape.closePath();
-  const finGeo = new THREE.ExtrudeGeometry(finShape, {
-    depth: 0.07,
-    bevelEnabled: true,
-    bevelThickness: 0.03,
-    bevelSize: 0.03,
-    bevelSegments: 3,
-    curveSegments: 10,
-  });
-  finGeo.rotateY(Math.PI / 2);
+  const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+  finGeo.translate(0, 0, -0.0275);
+  finGeo.rotateY(-Math.PI / 2);
+
+  const stabShape = new THREE.Shape();
+  stabShape.moveTo(0, -0.26);
+  stabShape.lineTo(0.98, 0.18);
+  stabShape.lineTo(0.98, 0.44);
+  stabShape.lineTo(0, 0.36);
+  stabShape.closePath();
+  const stabGeo = new THREE.ExtrudeGeometry(stabShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.018, bevelSegments: 2 });
+  stabGeo.translate(0, 0, -0.025);
+  stabGeo.rotateX(Math.PI / 2);
 
   const stabilators = [];
-  for (const side of [-1, 1]) {
-    const fin = new THREE.Mesh(finGeo, mats.heroCobalt);
-    fin.position.set(side * 0.5, 0.2, 0.92);
-    fin.rotation.z = -side * 0.42;
+  for (const s of [-1, 1]) {
+    const fin = new THREE.Mesh(finGeo, mats.heroTrim);
+    fin.position.set(s * 0.48, 0.2, 1.56);
+    fin.rotation.z = -s * 0.28;
     fin.castShadow = true;
     hull.add(fin);
 
-    const stab = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.07, 0.55), mats.heroCeramic);
-    stab.position.set(side * 0.96, 0.04, 1.48);
-    stab.rotation.y = -side * 0.45;
+    const stab = new THREE.Mesh(stabGeo, mats.heroUpper);
+    if (s < 0) stab.scale.x = -1;
+    stab.position.set(s * 0.62, -0.02, 1.88);
     hull.add(stab);
     stabilators.push(stab);
   }
 
-  // 4. Sculpted teardrop canopy
-  const canopyGeo = new THREE.SphereGeometry(0.34, 24, 16);
-  canopyGeo.scale(0.84, 0.68, 2.3);
-  const canopy = new THREE.Mesh(canopyGeo, mats.heroCanopy);
-  canopy.position.set(0, 0.44, -0.72);
-  hull.add(canopy);
-
-  // 5. Twin Lathe exhaust nozzles + fluid GLSL plasma afterburner plumes
-  const nozzleProfile = [
-    new THREE.Vector2(0.01, -0.75),
-    new THREE.Vector2(0.26, -0.7),
-    new THREE.Vector2(0.29, 0.35),
-    new THREE.Vector2(0.22, 0.78),
-    new THREE.Vector2(0.27, 0.88),
-    new THREE.Vector2(0.18, 0.88),
+  // 6. Twin burnished titanium convergent-divergent exhaust nozzles + realistic warm afterburners
+  const nozPts = [
+    new THREE.Vector2(0.22, 0.0), new THREE.Vector2(0.23, 0.16),
+    new THREE.Vector2(0.18, 0.38), new THREE.Vector2(0.14, 0.38),
   ];
-  const nozzleGeo = new THREE.LatheGeometry(nozzleProfile, 32);
-  nozzleGeo.rotateX(Math.PI / 2);
-  const nozzleRingGeo = new THREE.TorusGeometry(0.22, 0.04, 12, 28);
-
-  const afterburnerMat = createAfterburnerShader();
-  const plumeGeo = new THREE.CylinderGeometry(0.02, 0.28, 2.2, 20, 1, true);
+  const nozGeo = new THREE.LatheGeometry(nozPts, 20);
+  nozGeo.rotateX(Math.PI / 2);
+  const afterburnerMat = createRealisticAfterburnerShader();
+  const plumeGeo = new THREE.CylinderGeometry(0.01, 0.16, 1.35, 16, 1, true);
   plumeGeo.rotateX(Math.PI / 2);
-  plumeGeo.translate(0, 0, 1.1);
+  plumeGeo.translate(0, 0, 0.675);
 
   const plumes = [];
-  for (const side of [-1, 1]) {
-    const nozzle = new THREE.Mesh(nozzleGeo, mats.obsidianMetal);
-    nozzle.position.set(side * 0.4, 0.08, 1.15);
-    hull.add(nozzle);
-
-    const ring = new THREE.Mesh(nozzleRingGeo, mats.gildedBronze);
-    ring.position.set(side * 0.4, 0.08, 2.02);
-    hull.add(ring);
-
+  for (const s of [-1, 1]) {
+    const noz = new THREE.Mesh(nozGeo, mats.titaniumNozzle);
+    noz.position.set(s * 0.33, -0.02, 2.12);
     const plume = new THREE.Mesh(plumeGeo, afterburnerMat);
-    plume.position.set(side * 0.4, 0.08, 1.98);
-    hull.add(plume);
+    plume.position.set(s * 0.33, -0.02, 2.45);
+    hull.add(noz, plume);
     plumes.push(plume);
   }
-
-  // 6. Mach Vapor Shock Cone & Barrel Roll Energy Halo
-  const machConeGeo = new THREE.ConeGeometry(2.1, 2.8, 36, 1, true);
-  machConeGeo.rotateX(-Math.PI / 2);
-  const machConeMat = new THREE.MeshBasicMaterial({
-    color: 0xb8f8ff,
-    transparent: true,
-    opacity: 0,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const machCone = new THREE.Mesh(machConeGeo, machConeMat);
-  machCone.position.set(0, 0.1, 0.4);
-  hull.add(machCone);
-
-  const rollRingGeo = new THREE.TorusGeometry(2.05, 0.055, 10, 40);
-  const rollRingMat = new THREE.MeshBasicMaterial({
-    color: PALETTE.heroCyan,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const rollRing = new THREE.Mesh(rollRingGeo, rollRingMat);
-  hull.add(rollRing);
 
   let hitFlash = 0;
 
@@ -247,15 +287,9 @@ export function buildValkyrieJet(library) {
 
   function update(dt, elapsed, state) {
     hitFlash = Math.max(0, hitFlash - dt * 4.5);
-    if (mats.heroCeramic.userData.shader) {
-      mats.heroCeramic.userData.shader.uniforms.uHitFlash.value = hitFlash;
+    if (mats.heroUpper.userData.shader) {
+      mats.heroUpper.userData.shader.uniforms.uHitFlash.value = hitFlash;
     }
-
-    // Dynamic wing sweep + responsive aileron & stabilator deflection
-    const targetSweep = state.boosting ? 0.34 : 0.08;
-    const sweep = THREE.MathUtils.lerp(wingPivots[1].rotation.y, targetSweep, Math.min(1, dt * 8));
-    wingPivots[0].rotation.y = -sweep;
-    wingPivots[1].rotation.y = sweep;
 
     ailerons[0].rotation.x = state.bankTilt * 0.45;
     ailerons[1].rotation.x = -state.bankTilt * 0.45;
@@ -264,30 +298,18 @@ export function buildValkyrieJet(library) {
 
     hull.rotation.z = state.rollAngle + state.bankTilt;
     hull.rotation.x = state.pitchTilt;
-    hull.rotation.y = (state.yawLead ?? 0);
+    hull.rotation.y = state.yawLead ?? 0;
 
-    // Fluid GLSL afterburner plumes
     afterburnerMat.uniforms.uTime.value = elapsed;
     afterburnerMat.uniforms.uBoost.value = THREE.MathUtils.lerp(
       afterburnerMat.uniforms.uBoost.value,
       state.boosting ? 1.0 : 0.0,
       Math.min(1, dt * 10),
     );
-    const baseLen = state.boosting ? 1.75 : 0.92;
-    const flicker = 0.92 + Math.sin(elapsed * 45) * 0.1;
-    for (const p of plumes) {
-      p.scale.set(state.boosting ? 1.25 : 0.95, state.boosting ? 1.25 : 0.95, baseLen * flicker);
-    }
-
-    const targetConeOp = state.boosting ? 0.22 + Math.sin(elapsed * 22) * 0.05 : 0;
-    machConeMat.opacity = THREE.MathUtils.lerp(machConeMat.opacity, targetConeOp, Math.min(1, dt * 10));
-    machCone.visible = machConeMat.opacity > 0.01;
-
-    rollRing.visible = state.invulnTimer > 0 || state.rolling;
-    if (rollRing.visible) {
-      rollRing.rotation.z = elapsed * 6;
-      rollRingMat.opacity = state.rolling ? 0.68 : 0.24 + Math.abs(Math.sin(elapsed * 18)) * 0.24;
-    }
+    const lenScale = state.boosting ? 1.55 : 0.72;
+    const radScale = state.boosting ? 1.15 : 0.86;
+    const flicker = 0.92 + Math.sin(elapsed * 45) * 0.09;
+    for (const p of plumes) p.scale.set(radScale, radScale, lenScale * flicker);
   }
 
   function getWingtipWorldPositions(leftOut, rightOut) {

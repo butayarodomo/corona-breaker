@@ -1,6 +1,84 @@
-// Deterministic staged showcase scenes using the real behind-the-jet flight engine & HUD.
+// Deterministic staged showcase scenes & multi-angle studio aircraft inspector.
 
+import * as THREE from 'three';
 import { PALETTE } from './gameConfig.js';
+
+export function applyInspectMode(sim, scene, corridor, vfx, hudRoot, camera, craft, view = 'iso', anim = 'neutral') {
+  hudRoot.style.display = 'none';
+  corridor.group.visible = false;
+  vfx.root.visible = false;
+  sim.worldGroup.visible = false;
+  sim.playerMesh.root.visible = false;
+  sim.bossVisual.root.visible = false;
+  scene.background = new THREE.Color(0xc5d6ea);
+
+  let targetRoot = sim.playerMesh.root;
+  let dist = 7.2;
+  if (craft === 'player') {
+    sim.playerMesh.root.visible = true;
+    sim.playerMesh.root.position.set(0, 0, 0);
+    sim.playerMesh.update(0.016, 1.2, {
+      bankTilt: anim === 'bank' ? 0.52 : 0,
+      pitchTilt: anim === 'pitch' ? 0.28 : 0,
+      rollAngle: 0,
+      boosting: anim === 'boost',
+      invulnTimer: 0,
+    });
+  } else if (craft === 'boss') {
+    targetRoot = sim.bossVisual.root;
+    sim.spawnBoss({ name: 'ATLAS-IX AIRBORNE COMMAND FORTRESS', hp: 1550, turretHp: 220 });
+    sim.bossVisual.root.position.set(0, 0, 0);
+    sim.bossVisual.update(0.016, anim === 'bank' ? 1.8 : 0.4, sim.state.boss);
+    dist = 20.5;
+  } else {
+    sim.worldGroup.visible = true;
+    for (const e of sim.state.enemies) sim.worldGroup.remove(e.visual.root);
+    sim.state.enemies.length = 0;
+    sim.spawnEnemy(craft, 0, 0, 0);
+    const e = sim.state.enemies[0];
+    targetRoot = e.visual.root;
+    targetRoot.rotation.set(0, 0, 0);
+    e.vx = anim === 'bank' ? -8 : 0;
+    e.vy = anim === 'pitch' ? 6 : 0;
+    for (let i = 0; i < 6; i += 1) e.visual.animate(1.0 + i * 0.05, e);
+    dist = craft === 'bomber' ? 7.8 : 6.4;
+  }
+
+  const sc = view === 'closeup' ? 0.52 : 1.0;
+  const views = {
+    front: [0, 0.35 * dist * 0.14, -dist],
+    rear: [0, 0.35 * dist * 0.14, dist],
+    left: [-dist, 0.2 * dist * 0.1, 0],
+    right: [dist, 0.2 * dist * 0.1, 0],
+    top: [0, dist * 1.05, 0.01],
+    bottom: [0, -dist * 1.05, 0.01],
+    iso: [dist * 0.68, dist * 0.42, -dist * 0.72],
+    closeup: [dist * 0.38 * sc, dist * 0.22 * sc, -dist * 0.56 * sc],
+  };
+  const vp = views[view] ?? views.iso;
+  camera.position.set(vp[0], vp[1], vp[2]);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+
+  window.__inspectGeometry = () => {
+    targetRoot.updateMatrixWorld(true);
+    const overall = new THREE.Box3().setFromObject(targetRoot);
+    const parts = [];
+    let nanCount = 0;
+    targetRoot.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const pos = obj.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i += 1) {
+        if (!Number.isFinite(pos.getX(i)) || !Number.isFinite(pos.getY(i)) || !Number.isFinite(pos.getZ(i))) nanCount += 1;
+      }
+      const b = new THREE.Box3().setFromObject(obj);
+      parts.push({ min: b.min.toArray().map((n) => +n.toFixed(3)), max: b.max.toArray().map((n) => +n.toFixed(3)) });
+    });
+    const size = new THREE.Vector3();
+    overall.getSize(size);
+    return { craft, view, anim, partCount: parts.length, nanCount, size: size.toArray().map((n) => +n.toFixed(3)), min: overall.min.toArray().map((n) => +n.toFixed(3)), max: overall.max.toArray().map((n) => +n.toFixed(3)) };
+  };
+}
 
 export function applyDeterministicShot(sim, scoring, vfx, shotName) {
   if (!shotName) return false;
@@ -81,7 +159,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       }
     }
 
-    // Upgraded LV.3 Twin Plasma tracer stream (2 streams)
+    // Upgraded LV.3 Twin AP Incendiary tracer stream (2 streams)
     for (let k = 0; k < 5; k += 1) {
       for (const s of [-0.86, 0.86]) {
         sim.state.playerBolts.push({
@@ -91,7 +169,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
           vx: 14,
           vy: 10,
           vz: -280,
-          color: 0x4dff9e,
+          color: 0xffb444,
           scale: 1.35,
           life: 0.7,
         });
@@ -126,7 +204,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.state.enemies.length = 0;
     sim.state.elapsed = 28.0;
 
-    sim.spawnBoss({ name: 'HYPERION-IX FLYING SKY-CARRIER', hp: 1550, turretHp: 220 });
+    sim.spawnBoss({ name: 'ATLAS-IX AIRBORNE COMMAND FORTRESS', hp: 1550, turretHp: 220 });
     sim.state.boss.hp = 640;
     sim.state.boss.turrets[0].alive = false;
     sim.state.boss.lanceTimer = 0.2;
@@ -175,7 +253,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       vz: 46,
       life: 2.5,
       smokeTimer: 0,
-      sourceLabel: 'HYPERION HOMING MISSILE',
+      sourceLabel: 'ATLAS-IX HOMING MISSILE',
     });
     sim.state.missileWarning = true;
     vfx.spawnExplosion(-6.2, 10.2, -62, 32, PALETTE.enemyCoral, 6, 20, 1.7, 0.75);
@@ -191,7 +269,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     for (const e of sim.state.enemies) sim.worldGroup.remove(e.visual.root);
     sim.state.enemies.length = 0;
 
-    sim.spawnBoss({ name: 'HYPERION-IX FLYING SKY-CARRIER', hp: 1550, turretHp: 220 });
+    sim.spawnBoss({ name: 'ATLAS-IX AIRBORNE COMMAND FORTRESS', hp: 1550, turretHp: 220 });
     sim.state.boss.hp = 420;
     sim.state.boss.turrets[0].alive = false;
     sim.state.boss.turrets[1].alive = false;
@@ -203,7 +281,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     scoring.state.kills = 56;
     scoring.state.lives = 0;
     scoring.state.credits = 2;
-    sim.state.deathReason = 'SHOT DOWN BY HYPERION HOMING MISSILE — WAVE 05';
+    sim.state.deathReason = 'SHOT DOWN BY ATLAS-IX COMMAND FORTRESS — WAVE 05';
     sim.state.mode = 'gameover';
     vfx.spawnExplosion(sim.player.x, sim.player.y, sim.player.z - 2, 34, PALETTE.enemyCoral, 5, 18, 1.6, 0.75);
     sim.update(0.016);

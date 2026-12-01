@@ -55,10 +55,10 @@ export const PALETTE = Object.freeze({
 });
 
 export const WEAPON_TIERS = Object.freeze([
-  { level: 1, name: 'TWIN VULCAN', interval: 0.095, damage: 16, missileDamage: 120, maxLocks: 6, splash: 0, boltScale: 1.0, boltColor: 0x8efcff, muzzles: [{ x: -0.78, y: -0.08 }, { x: 0.78, y: -0.08 }] },
-  { level: 2, name: 'HYPER VULCAN', interval: 0.078, damage: 24, missileDamage: 145, maxLocks: 7, splash: 0, boltScale: 1.18, boltColor: 0x52ffec, muzzles: [{ x: -0.82, y: -0.08 }, { x: 0.82, y: -0.08 }] },
-  { level: 3, name: 'PLASMA TWIN', interval: 0.066, damage: 34, missileDamage: 175, maxLocks: 8, splash: 2.8, boltScale: 1.35, boltColor: 0x4dff9e, muzzles: [{ x: -0.86, y: -0.08 }, { x: 0.86, y: -0.08 }] },
-  { level: 4, name: 'CORONA TWIN MAX', interval: 0.056, damage: 46, missileDamage: 210, maxLocks: 8, splash: 4.5, boltScale: 1.55, boltColor: 0xffdf5c, muzzles: [{ x: -0.9, y: -0.08 }, { x: 0.9, y: -0.08 }] },
+  { level: 1, name: 'TWIN VULCAN', interval: 0.095, damage: 16, missileDamage: 120, maxLocks: 6, splash: 0, boltScale: 1.0, boltColor: 0xffdf88, muzzles: [{ x: -0.78, y: -0.08 }, { x: 0.78, y: -0.08 }] },
+  { level: 2, name: 'HYPER VULCAN', interval: 0.078, damage: 24, missileDamage: 145, maxLocks: 7, splash: 0, boltScale: 1.18, boltColor: 0xfff0b5, muzzles: [{ x: -0.82, y: -0.08 }, { x: 0.82, y: -0.08 }] },
+  { level: 3, name: 'AP INCENDIARY', interval: 0.066, damage: 34, missileDamage: 175, maxLocks: 8, splash: 2.8, boltScale: 1.35, boltColor: 0xffb444, muzzles: [{ x: -0.86, y: -0.08 }, { x: 0.86, y: -0.08 }] },
+  { level: 4, name: 'OVERDRIVE TWIN', interval: 0.056, damage: 46, missileDamage: 210, maxLocks: 8, splash: 4.5, boltScale: 1.55, boltColor: 0xffe680, muzzles: [{ x: -0.9, y: -0.08 }, { x: 0.9, y: -0.08 }] },
 ]);
 
 export const SCORING_CONFIG = Object.freeze({
@@ -117,10 +117,10 @@ export const WAVE_DEFINITIONS = Object.freeze([
   },
   {
     wave: 5,
-    title: 'HYPERION-IX SKY CARRIER',
-    subtitle: 'SEVER ALL 4 WING TURRETS TO SHATTER THE CORE',
+    title: 'ATLAS-IX COMMAND FORTRESS',
+    subtitle: 'DESTROY ALL 4 WING CIWS TURRETS TO EXPOSE FUSELAGE',
     boss: {
-      name: 'HYPERION-IX FLYING SKY-CARRIER',
+      name: 'ATLAS-IX AIRBORNE COMMAND FORTRESS',
       hp: 1550,
       turretHp: 220,
     },

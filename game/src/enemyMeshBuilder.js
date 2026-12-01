@@ -1,222 +1,267 @@
-// Sculpted multi-part 3D enemy fighter jets with organic flight banking, pitch, and pulsing plumes.
+// 4 distinct realistic modern military aircraft classes: Viper (F-16), Gunship (A-10), Sniper (Rafale), Bomber (Tu-160).
 
 import * as THREE from 'three';
 
-function makeWingGeo(pts, depth, bevel = 0.05) {
+function extrudeSymWing(pts, depth, bevel = 0.02) {
   const s = new THREE.Shape();
   s.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i += 1) {
-    const p = pts[i];
-    if (p.length === 4) s.quadraticCurveTo(p[0], p[1], p[2], p[3]);
-    else s.lineTo(p[0], p[1]);
-  }
+  for (let i = 1; i < pts.length; i += 1) s.lineTo(pts[i][0], pts[i][1]);
   s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 3, curveSegments: 12 });
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
+  g.translate(0, 0, -depth * 0.5);
   g.rotateX(Math.PI / 2);
   return g;
 }
 
+function extrudeFin(pts, depth, bevel = 0.018) {
+  const s = new THREE.Shape();
+  s.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i += 1) s.lineTo(pts[i][0], pts[i][1]);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 });
+  g.translate(0, 0, -depth * 0.5);
+  g.rotateY(-Math.PI / 2);
+  return g;
+}
+
 function createSharedGeometries() {
-  // Tapered Lathe jet fuselage (nose toward -Z, exhaust toward +Z)
-  const fusePts = [
-    new THREE.Vector2(0.01, -1.75), new THREE.Vector2(0.18, -1.05),
-    new THREE.Vector2(0.36, -0.25), new THREE.Vector2(0.42, 0.55),
-    new THREE.Vector2(0.32, 1.35), new THREE.Vector2(0.18, 1.5),
-  ];
-  const fuseGeo = new THREE.LatheGeometry(fusePts, 20);
+  const fuseGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.19, -1.45), new THREE.Vector2(0.3, -0.75),
+    new THREE.Vector2(0.34, 0.2), new THREE.Vector2(0.3, 1.05), new THREE.Vector2(0.21, 1.55),
+  ], 20);
   fuseGeo.rotateX(Math.PI / 2);
+  fuseGeo.scale(1.0, 0.82, 1.0);
 
-  const canopyGeo = new THREE.SphereGeometry(0.24, 16, 12);
-  canopyGeo.scale(0.85, 0.72, 2.35);
+  const noseGeo = new THREE.LatheGeometry([
+    new THREE.Vector2(0.008, -2.45), new THREE.Vector2(0.11, -1.95), new THREE.Vector2(0.192, -1.43),
+  ], 16);
+  noseGeo.rotateX(Math.PI / 2);
+  noseGeo.scale(1.0, 0.82, 1.0);
 
-  const finShape = new THREE.Shape();
-  finShape.moveTo(0, 0);
-  finShape.quadraticCurveTo(0.26, 0.14, 0.62, 0);
-  finShape.lineTo(0.95, 0.78);
-  finShape.quadraticCurveTo(0.58, 0.84, 0.4, 0.74);
-  finShape.closePath();
-  const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2, curveSegments: 8 });
-  finGeo.rotateY(-Math.PI / 2);
+  const canopyGeo = new THREE.SphereGeometry(0.22, 16, 12);
+  canopyGeo.scale(0.84, 0.72, 2.35);
 
-  // Viper: half-wing mirrored per side for clean gull dihedral
-  const viperHalfWing = makeWingGeo([[0, -0.75], [0.65, -0.1, 1.85, 0.65], [1.65, 1.05], [0.8, 0.65, 0, 0.52]], 0.08, 0.035);
-  const canardGeo = makeWingGeo([[0, -0.35], [0.72, 0.08], [0.58, 0.3], [0, 0.18]], 0.05, 0.02);
-
-  // Gunship: swept heavy bridge wing + twin Lathe engine nacelles + nose cannons
-  const gunBridgeGeo = makeWingGeo([[0, -0.7], [0.85, -0.25, 2.15, 0.45], [1.95, 0.92], [0.95, 0.55, 0, 0.78], [-0.95, 0.55, -1.95, 0.92], [-2.15, 0.45], [-0.85, -0.25, 0, -0.7]], 0.14, 0.05);
-  const nacPts = [new THREE.Vector2(0.01, -1.2), new THREE.Vector2(0.28, -0.85), new THREE.Vector2(0.34, 0.2), new THREE.Vector2(0.25, 1.1), new THREE.Vector2(0.18, 1.1)];
-  const nacelleGeo = new THREE.LatheGeometry(nacPts, 18);
-  nacelleGeo.rotateX(Math.PI / 2);
-  const barrelGeo = new THREE.CylinderGeometry(0.055, 0.07, 1.2, 10);
-  barrelGeo.rotateX(Math.PI / 2);
-
-  // Sniper: dramatic forward-swept half-wing + twin rail prongs
-  const sniperHalfWing = makeWingGeo([[0, -0.2], [0.85, -0.55, 1.65, -1.05], [1.48, -1.28], [0.68, -0.45, 0, 0.65]], 0.07, 0.03);
-  const prongGeo = new THREE.CylinderGeometry(0.05, 0.09, 2.1, 10);
-  prongGeo.rotateX(Math.PI / 2);
-  const sniperRingGeo = new THREE.TorusGeometry(0.46, 0.065, 10, 24);
-
-  // Bomber: sculpted stealth flying-wing + dorsal radar + underwing missile pylons
-  const bomberGeo = makeWingGeo([[0, -1.55], [1.3, -0.55, 2.95, 0.65], [2.45, 1.25], [1.25, 0.68, 0.55, 1.15], [0, 1.28], [-0.55, 1.15], [-1.25, 0.68, -2.45, 1.25], [-2.95, 0.65], [-1.3, -0.55, 0, -1.55]], 0.22, 0.08);
-  const pylonGeo = new THREE.CylinderGeometry(0.14, 0.18, 1.4, 12);
-  pylonGeo.rotateX(Math.PI / 2);
-  const radarGeo = new THREE.TorusGeometry(0.68, 0.075, 10, 26);
-  radarGeo.rotateX(Math.PI / 2);
-
-  const nozzleGeo = new THREE.CylinderGeometry(0.17, 0.22, 0.4, 14);
+  const nozzleGeo = new THREE.CylinderGeometry(0.16, 0.19, 0.34, 14);
   nozzleGeo.rotateX(Math.PI / 2);
-  const plumeGeo = new THREE.ConeGeometry(0.2, 1.25, 14);
+  const plumeGeo = new THREE.ConeGeometry(0.14, 0.95, 12);
   plumeGeo.rotateX(Math.PI / 2);
+  plumeGeo.translate(0, 0, 0.475);
 
-  return { fuseGeo, canopyGeo, finGeo, viperHalfWing, canardGeo, gunBridgeGeo, nacelleGeo, barrelGeo, sniperHalfWing, prongGeo, sniperRingGeo, bomberGeo, pylonGeo, radarGeo, nozzleGeo, plumeGeo };
+  const storeGeo = new THREE.CylinderGeometry(0.052, 0.052, 0.95, 10);
+  storeGeo.rotateX(Math.PI / 2);
+  const pylonGeo = new THREE.BoxGeometry(0.05, 0.16, 0.48);
+
+  // 1. Viper (F-16) geometries
+  const viperWingGeo = extrudeSymWing([[0, -0.32], [1.46, 0.25], [1.46, 0.68], [0, 0.78]], 0.06);
+  const viperStabGeo = extrudeSymWing([[0, -0.22], [0.8, 0.16], [0.8, 0.4], [0, 0.32]], 0.045);
+  const viperFinGeo = extrudeFin([[-0.42, 0], [0.35, 0], [0.68, 0.88], [0.22, 0.88]], 0.05);
+
+  // 2. Gunship (A-10) geometries
+  const gunWingGeo = extrudeSymWing([[0, -0.38], [1.92, -0.18], [1.92, 0.36], [0, 0.44]], 0.085);
+  const gunStabGeo = extrudeSymWing([[-1.02, -0.22], [1.02, -0.22], [0.96, 0.28], [-0.96, 0.28]], 0.055);
+  const gunFinGeo = extrudeFin([[-0.26, -0.1], [0.26, -0.1], [0.42, 0.62], [0.06, 0.62]], 0.048);
+  const gunNacGeo = new THREE.CylinderGeometry(0.2, 0.21, 1.38, 16);
+  gunNacGeo.rotateX(Math.PI / 2);
+
+  // 3. Sniper (Rafale) geometries
+  const sniperWingGeo = extrudeSymWing([[0, -0.35], [1.5, 0.56], [1.5, 1.05], [0, 1.18]], 0.06);
+  const canardGeo = extrudeSymWing([[0, -0.24], [0.64, 0.06], [0.64, 0.28], [0, 0.22]], 0.045);
+
+  // 4. Bomber (Tu-160) geometries
+  const bomberWingGeo = extrudeSymWing([[0, -0.45], [2.25, 0.48], [2.25, 0.96], [0, 1.05]], 0.08);
+  const bomberNacGeo = new THREE.BoxGeometry(0.42, 0.26, 1.45);
+  const bomberStabGeo = extrudeSymWing([[0, -0.22], [1.08, 0.26], [1.08, 0.54], [0, 0.4]], 0.05);
+
+  return {
+    fuseGeo, noseGeo, canopyGeo, nozzleGeo, plumeGeo, storeGeo, pylonGeo,
+    viperWingGeo, viperStabGeo, viperFinGeo,
+    gunWingGeo, gunStabGeo, gunFinGeo, gunNacGeo,
+    sniperWingGeo, canardGeo,
+    bomberWingGeo, bomberNacGeo, bomberStabGeo,
+  };
 }
 
 export function createEnemyMeshFactory(library) {
   const { mats } = library;
   const geo = createSharedGeometries();
 
-  function addTwinTails(body, mat, xOff, yOff, zOff, tilt) {
-    for (const s of [-1, 1]) {
-      const fin = new THREE.Mesh(geo.finGeo, mat);
-      fin.position.set(s * xOff, yOff, zOff);
-      fin.rotation.z = -s * tilt;
-      body.add(fin);
-    }
+  function addPlume(body, coreMat, x, y, z, scale = 1) {
+    const noz = new THREE.Mesh(geo.nozzleGeo, mats.titaniumNozzle);
+    noz.position.set(x, y, z);
+    noz.scale.setScalar(scale);
+    const plume = new THREE.Mesh(geo.plumeGeo, coreMat);
+    plume.position.set(x, y, z + 0.14 * scale);
+    plume.scale.setScalar(scale);
+    body.add(noz, plume);
+    return plume;
   }
 
-  function addExhausts(body, coreMat, xs, y, z, scale = 1) {
-    const plumes = [];
-    for (const x of xs) {
-      const noz = new THREE.Mesh(geo.nozzleGeo, mats.obsidianMetal);
-      noz.position.set(x, y, z);
-      noz.scale.setScalar(scale);
-      const plume = new THREE.Mesh(geo.plumeGeo, coreMat);
-      plume.position.set(x, y, z + 0.68 * scale);
-      plume.scale.setScalar(scale);
-      body.add(noz, plume);
-      plumes.push(plume);
-    }
-    return plumes;
+  function addUnderwingStore(parent, x, yPylon, z) {
+    const pylon = new THREE.Mesh(geo.pylonGeo, mats.ordnanceDark);
+    pylon.position.set(x, yPylon, z);
+    const store = new THREE.Mesh(geo.storeGeo, mats.missileWhite);
+    store.position.set(x, yPylon - 0.11, z - 0.04);
+    parent.add(pylon, store);
   }
 
   function applyFlightMotion(body, plumes, elapsed, e, mult = 0.06) {
     const bank = THREE.MathUtils.clamp(-(e.vx ?? 0) * mult + Math.sin(elapsed * 2.8 + e.phase) * 0.14, -0.75, 0.75);
-    const pitch = THREE.MathUtils.clamp((e.vy ?? 0) * 0.04, -0.32, 0.32);
+    const pitch = THREE.MathUtils.clamp((e.vy ?? 0) * 0.04, -0.3, 0.3);
     body.rotation.z = THREE.MathUtils.lerp(body.rotation.z, bank, 0.15);
     body.rotation.x = THREE.MathUtils.lerp(body.rotation.x, pitch, 0.15);
-    const flicker = 0.88 + Math.sin(elapsed * 32 + e.phase) * 0.18;
+    const flicker = 0.85 + Math.sin(elapsed * 34 + e.phase) * 0.18;
     for (const p of plumes) p.scale.z = flicker;
   }
 
+  // 1. Viper (F-16 style: single ventral intake, cropped-delta wings, single tail)
   function buildViper() {
     const root = new THREE.Group();
     const body = new THREE.Group();
-    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyShellCoral);
-    const canopy = new THREE.Mesh(geo.canopyGeo, mats.heroCanopy);
-    canopy.position.set(0, 0.28, -0.45);
-    body.add(fuse, canopy);
+    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyAggressor);
+    const nose = new THREE.Mesh(geo.noseGeo, mats.radomeDark);
+    const canopy = new THREE.Mesh(geo.canopyGeo, mats.canopyGlass);
+    canopy.position.set(0, 0.22, -0.78);
+    const chinIntake = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.85), mats.enemyAggressor);
+    chinIntake.position.set(0, -0.24, -0.52);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.13, 0.04), mats.intakeDark);
+    mouth.position.set(0, -0.24, -0.96);
+    const fin = new THREE.Mesh(geo.viperFinGeo, mats.enemyAggressorTrim);
+    fin.position.set(0, 0.2, 1.05);
+    body.add(fuse, nose, canopy, chinIntake, mouth, fin);
+
     for (const s of [-1, 1]) {
-      const w = new THREE.Mesh(geo.viperHalfWing, mats.enemyShellCoral);
+      const w = new THREE.Mesh(geo.viperWingGeo, mats.enemyAggressor);
       if (s < 0) w.scale.x = -1;
-      w.position.set(s * 0.25, 0.04, 0.05);
-      w.rotation.z = s * 0.1;
-      const canard = new THREE.Mesh(geo.canardGeo, mats.obsidianMetal);
-      if (s < 0) canard.scale.x = -1;
-      canard.position.set(s * 0.2, 0.06, -0.82);
-      body.add(w, canard);
+      w.position.set(s * 0.3, 0.0, 0.02);
+      const tipM = new THREE.Mesh(geo.storeGeo, mats.missileWhite);
+      tipM.position.set(s * 1.78, 0.0, 0.44);
+      const stab = new THREE.Mesh(geo.viperStabGeo, mats.enemyAggressorTrim);
+      if (s < 0) stab.scale.x = -1;
+      stab.position.set(s * 0.24, -0.02, 1.24);
+      body.add(w, tipM, stab);
+      addUnderwingStore(body, s * 0.92, -0.1, 0.25);
     }
-    addTwinTails(body, mats.obsidianMetal, 0.34, 0.14, 0.65, 0.42);
-    const plumes = addExhausts(body, mats.coreCoral, [-0.22, 0.22], 0.02, 1.48, 0.85);
+    const plumes = [addPlume(body, mats.coreCoral, 0, 0, 1.56, 1.0)];
     root.add(body);
-    root.scale.setScalar(1.26);
+    root.scale.setScalar(1.24);
     return { root, animate(elapsed, e) { applyFlightMotion(body, plumes, elapsed, e, 0.07); } };
   }
 
+  // 2. Gunship (A-10 style: straight wings, nose gatling barrel, aft twin turbofan pods, H-tail)
   function buildGunship() {
     const root = new THREE.Group();
     const body = new THREE.Group();
-    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyShellAmber);
-    fuse.scale.set(1.2, 1.1, 0.95);
-    const wing = new THREE.Mesh(geo.gunBridgeGeo, mats.enemyShellAmber);
-    wing.position.set(0, 0.04, 0.12);
-    const canopy = new THREE.Mesh(geo.canopyGeo, mats.heroCanopy);
-    canopy.position.set(0, 0.34, -0.4);
-    body.add(fuse, wing, canopy);
+    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyDesert);
+    fuse.scale.set(1.06, 1.0, 1.06);
+    const nose = new THREE.Mesh(geo.noseGeo, mats.enemyDesertTrim);
+    nose.scale.set(1.06, 1.0, 1.0);
+    const cannon = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.65, 10).rotateX(Math.PI / 2), mats.ordnanceDark);
+    cannon.position.set(0, -0.1, -2.32);
+    const canopy = new THREE.Mesh(geo.canopyGeo, mats.canopyGlass);
+    canopy.position.set(0, 0.24, -0.82);
+    const hTail = new THREE.Mesh(geo.gunStabGeo, mats.enemyDesert);
+    hTail.position.set(0, 0.06, 1.56);
+    body.add(fuse, nose, cannon, canopy, hTail);
+
+    const plumes = [];
     for (const s of [-1, 1]) {
-      const nac = new THREE.Mesh(geo.nacelleGeo, mats.obsidianMetal);
-      nac.position.set(s * 1.42, 0.02, 0.15);
-      const gun = new THREE.Mesh(geo.barrelGeo, mats.gildedBronze);
-      gun.position.set(s * 1.42, -0.06, -1.05);
-      body.add(nac, gun);
+      const w = new THREE.Mesh(geo.gunWingGeo, mats.enemyDesert);
+      if (s < 0) w.scale.x = -1;
+      w.position.set(s * 0.32, -0.02, 0.02);
+      // High-mounted rear turbofan nacelle attached cleanly via pylon
+      const nacPylon = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.12, 0.56), mats.enemyDesertTrim);
+      nacPylon.position.set(s * 0.44, 0.22, 0.88);
+      const nac = new THREE.Mesh(geo.gunNacGeo, mats.enemyDesert);
+      nac.position.set(s * 0.68, 0.28, 0.88);
+      const nacIntake = new THREE.Mesh(new THREE.CircleGeometry(0.16, 14), mats.intakeDark);
+      nacIntake.rotation.y = Math.PI;
+      nacIntake.position.set(s * 0.68, 0.28, 0.18);
+      // Endplate H-tail vertical fin at outer tip of hTail (x = ±0.98)
+      const fin = new THREE.Mesh(geo.gunFinGeo, mats.enemyDesertTrim);
+      fin.position.set(s * 0.98, 0.16, 1.6);
+      body.add(w, nacPylon, nac, nacIntake, fin);
+      plumes.push(addPlume(body, mats.coreAmber, s * 0.68, 0.28, 1.58, 0.85));
+      addUnderwingStore(body, s * 0.92, -0.12, 0.05);
+      addUnderwingStore(body, s * 1.48, -0.12, 0.08);
     }
-    addTwinTails(body, mats.enemyShellAmber, 1.38, 0.18, 0.55, 0.28);
-    const plumes = addExhausts(body, mats.coreAmber, [-1.42, 1.42], 0.02, 1.25, 1.0);
     root.add(body);
     root.scale.setScalar(1.22);
-    return { root, animate(elapsed, e) { applyFlightMotion(body, plumes, elapsed, e, 0.055); } };
+    return { root, animate(elapsed, e) { applyFlightMotion(body, plumes, elapsed, e, 0.05); } };
   }
 
+  // 3. Sniper (Rafale style: forward canards, cropped delta wings, twin cheek intakes & twin nozzles)
   function buildSniper() {
     const root = new THREE.Group();
     const body = new THREE.Group();
-    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyShellLime);
-    fuse.scale.set(0.88, 0.88, 1.18);
-    const canopy = new THREE.Mesh(geo.canopyGeo, mats.heroCanopy);
-    canopy.position.set(0, 0.25, -0.6);
-    const coil = new THREE.Mesh(geo.sniperRingGeo, mats.coreLime);
-    coil.position.set(0, 0, -0.95);
-    body.add(fuse, canopy, coil);
+    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyOlive);
+    fuse.scale.set(0.96, 0.84, 1.08);
+    const nose = new THREE.Mesh(geo.noseGeo, mats.radomeDark);
+    nose.scale.set(0.96, 0.84, 1.08);
+    nose.position.z = -0.02;
+    const canopy = new THREE.Mesh(geo.canopyGeo, mats.canopyGlass);
+    canopy.position.set(0, 0.23, -0.92);
+    const fin = new THREE.Mesh(geo.viperFinGeo, mats.enemyOliveTrim);
+    fin.position.set(0, 0.22, 1.15);
+    body.add(fuse, nose, canopy, fin);
+    addUnderwingStore(body, 0, -0.32, 0.25);
+
+    const plumes = [];
     for (const s of [-1, 1]) {
-      const w = new THREE.Mesh(geo.sniperHalfWing, mats.obsidianMetal);
+      const canard = new THREE.Mesh(geo.canardGeo, mats.enemyOliveTrim);
+      if (s < 0) canard.scale.x = -1;
+      canard.position.set(s * 0.26, 0.06, -0.82);
+      const w = new THREE.Mesh(geo.sniperWingGeo, mats.enemyOlive);
       if (s < 0) w.scale.x = -1;
-      w.position.set(s * 0.22, 0.02, 0.45);
-      w.rotation.z = s * 0.08;
-      const prong = new THREE.Mesh(geo.prongGeo, mats.enemyShellLime);
-      prong.position.set(s * 0.42, -0.02, -0.85);
-      body.add(w, prong);
+      w.position.set(s * 0.28, -0.02, 0.05);
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.85), mats.enemyOliveTrim);
+      intake.position.set(s * 0.34, -0.04, -0.35);
+      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.03), mats.intakeDark);
+      mouth.position.set(s * 0.34, -0.04, -0.78);
+      body.add(canard, w, intake, mouth);
+      plumes.push(addPlume(body, mats.coreLime, s * 0.16, -0.02, 1.68, 0.72));
     }
-    addTwinTails(body, mats.enemyShellLime, 0.28, 0.12, 0.85, 0.36);
-    const plumes = addExhausts(body, mats.coreLime, [0], 0.02, 1.72, 1.05);
     root.add(body);
     root.scale.setScalar(1.24);
-    return {
-      root,
-      animate(elapsed, e) {
-        coil.scale.setScalar(1 + (e.chargeProgress ?? 0) * 0.55);
-        coil.rotation.z = elapsed * 4.5;
-        applyFlightMotion(body, plumes, elapsed, e, 0.06);
-      },
-    };
+    return { root, animate(elapsed, e) { applyFlightMotion(body, plumes, elapsed, e, 0.06); } };
   }
 
+  // 4. Bomber (B-1B / Tu-160 style: long fuselage, wide swept wings, twin underwing engine boxes, cruciform tail)
   function buildBomber() {
     const root = new THREE.Group();
     const body = new THREE.Group();
-    const wing = new THREE.Mesh(geo.bomberGeo, mats.enemyShellViolet);
-    const spine = new THREE.Mesh(geo.fuseGeo, mats.obsidianMetal);
-    spine.scale.set(1.28, 1.12, 0.9);
-    spine.position.y = 0.08;
-    const canopy = new THREE.Mesh(geo.canopyGeo, mats.heroCanopy);
-    canopy.position.set(0, 0.4, -0.45);
-    const radar = new THREE.Mesh(geo.radarGeo, mats.gildedBronze);
-    radar.position.set(0, 0.52, 0.18);
-    body.add(wing, spine, canopy, radar);
+    const fuse = new THREE.Mesh(geo.fuseGeo, mats.enemyCharcoal);
+    fuse.scale.set(1.12, 0.92, 1.35);
+    const nose = new THREE.Mesh(geo.noseGeo, mats.radomeDark);
+    nose.scale.set(1.12, 0.92, 1.25);
+    nose.position.z = -0.18;
+    const canopy = new THREE.Mesh(geo.canopyGeo, mats.canopyGlass);
+    canopy.scale.set(1.05, 0.78, 0.9);
+    canopy.position.set(0, 0.26, -1.45);
+    const fin = new THREE.Mesh(geo.viperFinGeo, mats.enemyCharcoalTrim);
+    fin.scale.set(1, 1.1, 1.15);
+    fin.position.set(0, 0.22, 1.55);
+    body.add(fuse, nose, canopy, fin);
+
+    const plumes = [];
     for (const s of [-1, 1]) {
-      const pylon = new THREE.Mesh(geo.pylonGeo, mats.coreViolet);
-      pylon.position.set(s * 1.45, -0.18, 0.2);
-      body.add(pylon);
+      const w = new THREE.Mesh(geo.bomberWingGeo, mats.enemyCharcoal);
+      if (s < 0) w.scale.x = -1;
+      w.position.set(s * 0.34, -0.02, 0.05);
+      // Twin underwing engine box cleanly mounted below inner wing root
+      const nac = new THREE.Mesh(geo.bomberNacGeo, mats.ordnanceDark);
+      nac.position.set(s * 0.78, -0.18, 0.65);
+      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.18, 0.04), mats.intakeDark);
+      mouth.position.set(s * 0.78, -0.18, -0.09);
+      const stab = new THREE.Mesh(geo.bomberStabGeo, mats.enemyCharcoalTrim);
+      if (s < 0) stab.scale.x = -1;
+      stab.position.set(s * 0.04, 0.65, 1.85);
+      body.add(w, nac, mouth, stab);
+      plumes.push(addPlume(body, mats.coreViolet, s * 0.78, -0.18, 1.38, 0.85));
+      addUnderwingStore(body, s * 1.48, -0.12, 0.52);
     }
-    addTwinTails(body, mats.obsidianMetal, 0.65, 0.16, 0.72, 0.48);
-    const plumes = addExhausts(body, mats.coreViolet, [-0.55, 0.55], 0.06, 1.38, 1.12);
     root.add(body);
-    root.scale.setScalar(1.2);
-    return {
-      root,
-      animate(elapsed, e) {
-        radar.rotation.z = elapsed * 2.5 + e.phase;
-        applyFlightMotion(body, plumes, elapsed, e, 0.045);
-      },
-    };
+    root.scale.setScalar(1.22);
+    return { root, animate(elapsed, e) { applyFlightMotion(body, plumes, elapsed, e, 0.045); } };
   }
 
   function create(type) {

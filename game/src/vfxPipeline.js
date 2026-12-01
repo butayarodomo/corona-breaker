@@ -44,12 +44,11 @@ function createWingtipRibbon(scene) {
   }
   geo.setIndex(indices);
   const mat = new THREE.MeshBasicMaterial({
-    color: 0xdcf7ff,
+    color: 0xf2f6fc,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.24,
     side: THREE.DoubleSide,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
@@ -115,15 +114,15 @@ export function createVfxPipeline(scene) {
   vulcanMesh.count = 0;
   root.add(vulcanMesh);
 
-  // 1b. Glowing 3D Weapon Upgrade Pods
-  const pickupCoreGeo = new THREE.OctahedronGeometry(0.82, 0);
-  const pickupCoreMat = new THREE.MeshBasicMaterial({ color: PALETTE.pickupGold });
+  // 1b. Tactical Ordnance Upgrade Supply Pods
+  const pickupCoreGeo = new THREE.BoxGeometry(1.15, 0.68, 0.76);
+  const pickupCoreMat = new THREE.MeshStandardMaterial({ color: 0xb89638, roughness: 0.5, metalness: 0.35 });
   const pickupCoreMesh = new THREE.InstancedMesh(pickupCoreGeo, pickupCoreMat, MAX_PICKUPS);
   pickupCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   pickupCoreMesh.frustumCulled = false;
   pickupCoreMesh.count = 0;
 
-  const pickupRingGeo = new THREE.TorusGeometry(1.22, 0.11, 10, 28);
+  const pickupRingGeo = new THREE.TorusGeometry(1.08, 0.08, 8, 24);
   const pickupRingMat = new THREE.MeshBasicMaterial({ color: PALETTE.lockEmerald });
   const pickupRingMesh = new THREE.InstancedMesh(pickupRingGeo, pickupRingMat, MAX_PICKUPS);
   pickupRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -297,8 +296,8 @@ export function createVfxPipeline(scene) {
     burstLight.intensity = Math.max(0, burstLight.intensity - dt * 36);
 
     if (state.wingtipL && state.wingtipR) {
-      ribbonL.mat.opacity = state.boosting ? 0.68 : 0.36;
-      ribbonR.mat.opacity = state.boosting ? 0.68 : 0.36;
+      ribbonL.mat.opacity = state.boosting ? 0.38 : 0.2;
+      ribbonR.mat.opacity = state.boosting ? 0.38 : 0.2;
       ribbonL.pushPoint(state.wingtipL.x, state.wingtipL.y, state.wingtipL.z, forwardDz);
       ribbonR.pushPoint(state.wingtipR.x, state.wingtipR.y, state.wingtipR.z, forwardDz);
     }

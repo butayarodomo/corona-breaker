@@ -103,7 +103,7 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.stroke();
     }
 
-    // Sculpted Boss Sky-Carrier + Winglet Silhouette & Turret Pods
+    // Realistic ATLAS-IX Heavy Transport Boss Silhouette & CIWS Turrets
     if (sim.state.boss) {
       const boss = sim.state.boss;
       projectToScreen(boss.x, boss.y, boss.z, ptA);
@@ -111,30 +111,27 @@ export function createFallbackRenderer2d(canvas, camera) {
         const s = ptA.scale;
         ctx.save();
         ctx.translate(ptA.x, ptA.y);
-        ctx.rotate(Math.sin(elapsed * 0.45) * -0.14);
-        ctx.fillStyle = '#252e40';
-        ctx.strokeStyle = hexCss(PALETTE.bossGold);
-        ctx.lineWidth = 3;
+        ctx.rotate(Math.sin(elapsed * 0.45) * -0.11);
+        ctx.fillStyle = '#5b6673';
+        ctx.strokeStyle = '#b57b32';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.moveTo(0, -24 * s);
-        ctx.quadraticCurveTo(54 * s, -8 * s, 118 * s, 10 * s);
-        ctx.lineTo(126 * s, -12 * s);
-        ctx.lineTo(106 * s, 22 * s);
-        ctx.quadraticCurveTo(52 * s, 12 * s, 0, 26 * s);
-        ctx.quadraticCurveTo(-52 * s, 12 * s, -106 * s, 22 * s);
-        ctx.lineTo(-126 * s, -12 * s);
-        ctx.lineTo(-118 * s, 10 * s);
-        ctx.quadraticCurveTo(-54 * s, -8 * s, 0, -24 * s);
+        ctx.moveTo(0, -22 * s);
+        ctx.lineTo(120 * s, -4 * s);
+        ctx.lineTo(116 * s, 14 * s);
+        ctx.lineTo(14 * s, 8 * s);
+        ctx.lineTo(44 * s, 26 * s);
+        ctx.lineTo(-44 * s, 26 * s);
+        ctx.lineTo(-14 * s, 8 * s);
+        ctx.lineTo(-116 * s, 14 * s);
+        ctx.lineTo(-120 * s, -4 * s);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#8ae8ff';
+        // AWACS rotodome
+        ctx.fillStyle = '#c8cfd8';
         ctx.beginPath();
-        ctx.ellipse(0, -10 * s, 10 * s, 16 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = hexCss(PALETTE.shardGold);
-        ctx.beginPath();
-        ctx.arc(0, 0, 14 * s, 0, Math.PI * 2);
+        ctx.ellipse(0, -14 * s, 26 * s, 7 * s, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
 
@@ -143,68 +140,51 @@ export function createFallbackRenderer2d(canvas, camera) {
           sim.getTurretWorldPos(td.index, turretVec);
           projectToScreen(turretVec.x, turretVec.y, turretVec.z, ptB);
           if (ptB.z > 1) continue;
-          ctx.fillStyle = hexCss(PALETTE.bossGold);
+          ctx.fillStyle = '#b57b32';
           ctx.beginPath();
-          ctx.arc(ptB.x, ptB.y, Math.max(4, 11 * ptB.scale), 0, Math.PI * 2);
+          ctx.arc(ptB.x, ptB.y, Math.max(4, 10 * ptB.scale), 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = hexCss(PALETTE.enemyCoral);
+          ctx.fillStyle = '#ff8a30';
           ctx.beginPath();
-          ctx.arc(ptB.x, ptB.y, Math.max(2.5, 6 * ptB.scale), 0, Math.PI * 2);
+          ctx.arc(ptB.x, ptB.y, Math.max(2.5, 5.5 * ptB.scale), 0, Math.PI * 2);
           ctx.fill();
         }
       }
     }
 
-    // Sculpted enemy aircraft per class + banking
+    // Military enemy aircraft liveries per class (F-16, A-10, Rafale, Tu-160)
     for (const e of sim.state.enemies) {
       projectToScreen(e.x, e.y, e.z, ptA);
       if (ptA.z > 1) continue;
       const s = Math.max(0.25, ptA.scale * 1.45);
-      const col = e.type === 'gunship' ? PALETTE.enemyAmber : e.type === 'sniper' ? PALETTE.enemyLime : e.type === 'bomber' ? PALETTE.enemyViolet : PALETTE.enemyCoral;
+      const col = e.type === 'gunship' ? 0xa68e66 : e.type === 'sniper' ? 0x586852 : e.type === 'bomber' ? 0x46505c : 0x6d7782;
+      const trim = e.type === 'gunship' ? 0x5e543e : e.type === 'sniper' ? 0x3a4a36 : e.type === 'bomber' ? 0x7d3640 : 0x9c3b3b;
       ctx.save();
       ctx.translate(ptA.x, ptA.y);
       ctx.rotate(Math.max(-0.55, Math.min(0.55, -(e.vx ?? 0) * 0.04)));
       ctx.fillStyle = hexCss(col);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = hexCss(trim);
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      if (e.type === 'sniper') {
-        ctx.moveTo(0, -18 * s);
-        ctx.lineTo(10 * s, -4 * s);
-        ctx.lineTo(28 * s, -12 * s);
-        ctx.lineTo(12 * s, 8 * s);
-        ctx.lineTo(-12 * s, 8 * s);
-        ctx.lineTo(-28 * s, -12 * s);
-        ctx.lineTo(-10 * s, -4 * s);
-      } else if (e.type === 'gunship') {
-        ctx.moveTo(0, -14 * s);
-        ctx.lineTo(28 * s, -2 * s);
-        ctx.lineTo(24 * s, 12 * s);
-        ctx.lineTo(12 * s, 6 * s);
-        ctx.lineTo(-12 * s, 6 * s);
-        ctx.lineTo(-24 * s, 12 * s);
-        ctx.lineTo(-28 * s, -2 * s);
+      if (e.type === 'gunship') {
+        ctx.moveTo(0, -14 * s); ctx.lineTo(30 * s, -4 * s); ctx.lineTo(28 * s, 8 * s);
+        ctx.lineTo(14 * s, 12 * s); ctx.lineTo(-14 * s, 12 * s); ctx.lineTo(-28 * s, 8 * s); ctx.lineTo(-30 * s, -4 * s);
+      } else if (e.type === 'sniper') {
+        ctx.moveTo(0, -18 * s); ctx.lineTo(12 * s, -8 * s); ctx.lineTo(26 * s, 8 * s);
+        ctx.lineTo(0, 4 * s); ctx.lineTo(-26 * s, 8 * s); ctx.lineTo(-12 * s, -8 * s);
       } else if (e.type === 'bomber') {
-        ctx.moveTo(0, -16 * s);
-        ctx.lineTo(36 * s, 4 * s);
-        ctx.lineTo(22 * s, 13 * s);
-        ctx.lineTo(0, 8 * s);
-        ctx.lineTo(-22 * s, 13 * s);
-        ctx.lineTo(-36 * s, 4 * s);
+        ctx.moveTo(0, -20 * s); ctx.lineTo(36 * s, 4 * s); ctx.lineTo(24 * s, 12 * s);
+        ctx.lineTo(0, 7 * s); ctx.lineTo(-24 * s, 12 * s); ctx.lineTo(-36 * s, 4 * s);
       } else {
-        ctx.moveTo(0, -17 * s);
-        ctx.lineTo(24 * s, 6 * s);
-        ctx.lineTo(18 * s, 11 * s);
-        ctx.lineTo(0, 4 * s);
-        ctx.lineTo(-18 * s, 11 * s);
-        ctx.lineTo(-24 * s, 6 * s);
+        ctx.moveTo(0, -17 * s); ctx.lineTo(23 * s, 6 * s); ctx.lineTo(17 * s, 10 * s);
+        ctx.lineTo(0, 4 * s); ctx.lineTo(-17 * s, 10 * s); ctx.lineTo(-23 * s, 6 * s);
       }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#9befff';
+      ctx.fillStyle = '#3b4e5e';
       ctx.beginPath();
-      ctx.ellipse(0, -4 * s, 3.2 * s, 6 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, -5 * s, 3 * s, 5.5 * s, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -276,16 +256,15 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.fill();
     }
 
-    // Valkyrie-7 Chase Silhouette (from behind!)
+    // Tactical Ghost Grey twin-tail Chase Silhouette (from behind!)
     const p = sim.player;
     projectToScreen(p.x, p.y, p.z, ptA);
     ctx.save();
     ctx.translate(ptA.x, ptA.y);
     ctx.rotate(p.rollAngle + p.bankTilt);
-    // Swept wings + twin tail fins
-    ctx.fillStyle = hexCss(PALETTE.heroCeramic);
-    ctx.strokeStyle = hexCss(PALETTE.heroCobalt);
-    ctx.lineWidth = 3;
+    ctx.fillStyle = '#6b7785';
+    ctx.strokeStyle = '#2d4a6e';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.moveTo(0, -18);
     ctx.lineTo(74, 14);
@@ -300,26 +279,24 @@ export function createFallbackRenderer2d(canvas, camera) {
     ctx.fill();
     ctx.stroke();
 
-    // Twin canted vertical tails
-    ctx.fillStyle = hexCss(PALETTE.heroCobalt);
+    ctx.fillStyle = '#2d4a6e';
     for (const s of [-1, 1]) {
       ctx.beginPath();
       ctx.moveTo(s * 14, 6);
-      ctx.lineTo(s * 28, -22);
+      ctx.lineTo(s * 24, -20);
       ctx.lineTo(s * 18, 16);
       ctx.closePath();
       ctx.fill();
     }
-    // Twin afterburner exhausts
-    const flameR = p.boosting ? 14 : 9 + Math.sin(elapsed * 30) * 1.5;
+    const flameR = p.boosting ? 13 : 8 + Math.sin(elapsed * 30) * 1.5;
     for (const s of [-1, 1]) {
-      ctx.fillStyle = hexCss(PALETTE.heroCyan);
+      ctx.fillStyle = '#ff8822';
       ctx.beginPath();
       ctx.arc(s * 12, 14, flameR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = '#fff5cc';
       ctx.beginPath();
-      ctx.arc(s * 12, 14, flameR * 0.55, 0, Math.PI * 2);
+      ctx.arc(s * 12, 14, flameR * 0.52, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

@@ -12,7 +12,7 @@ import { createLockOnScoring } from './lockOnScoring.js';
 import { createAudioSynthesizer } from './audioSynthesizer.js';
 import { createCombatSimulation } from './combatSimulation.js';
 import { createArcadeHud } from './arcadeHud.js';
-import { applyDeterministicShot } from './deterministicShots.js';
+import { applyDeterministicShot, applyInspectMode } from './deterministicShots.js';
 import { createFallbackRenderer2d } from './fallbackRenderer2d.js';
 
 const activeCanvas = document.getElementById('game-canvas');
@@ -83,6 +83,7 @@ scene.add(fillLight);
 const params = new URLSearchParams(window.location.search);
 const seedParam = Number(params.get('seed')) || 4207;
 const shotParam = params.get('shot');
+const inspectParam = params.get('inspect');
 
 const rng = createSeededRandom(seedParam);
 const library = createMaterialLibrary(renderer);
@@ -172,7 +173,11 @@ function renderCurrentFrame() {
   }
 }
 
-if (shotParam) {
+if (inspectParam) {
+  applyInspectMode(sim, scene, corridor, vfx, hudRoot, camera, inspectParam, params.get('view') || 'iso', params.get('anim') || 'neutral');
+  for (let i = 0; i < 2; i += 1) renderCurrentFrame();
+  window.__shotReady = true;
+} else if (shotParam) {
   applyDeterministicShot(sim, scoring, vfx, shotParam);
   hud.update(sim.state, scoring.state, audio.isMuted());
   for (let i = 0; i < 3; i += 1) {

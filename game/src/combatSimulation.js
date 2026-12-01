@@ -290,7 +290,7 @@ export function createCombatSimulation({
     if (boss.hp <= 0) {
       vfx.spawnExplosion(boss.x, boss.y, boss.z, 65, PALETTE.bossGold, 10, 38, 2.1, 1.0, rng);
       vfx.spawnExplosion(boss.x, boss.y, boss.z, 40, PALETTE.enemyCoral, 8, 28, 1.7, 0.85, rng);
-      scoring.registerKill(14000, boss.x, boss.y, boss.z, 'SKY-CARRIER DESTROYED', byMissile, player.boosting);
+      scoring.registerKill(14000, boss.x, boss.y, boss.z, 'ATLAS-IX DESTROYED', byMissile, player.boosting);
       triggerHitstop(110);
       addTrauma(0.95);
       audio.playJetDestroy(true);
@@ -837,7 +837,7 @@ export function createCombatSimulation({
             vz: (dz / dist) * 52,
             radius: 0.64,
             color: PALETTE.enemyCoral,
-            sourceLabel: 'SKY-CARRIER TURRET',
+            sourceLabel: 'ATLAS-IX CIWS TURRET',
             life: 3.5,
           });
         }
@@ -861,7 +861,7 @@ export function createCombatSimulation({
             vz: (dz / dist) * 46,
             life: 3.4,
             smokeTimer: 0,
-            sourceLabel: 'HYPERION HOMING MISSILE',
+            sourceLabel: 'ATLAS-IX HOMING MISSILE',
           });
         }
       }
@@ -885,7 +885,7 @@ export function createCombatSimulation({
           firing,
         });
         if (firing && Math.hypot(player.x - boss.lanceTx, player.y - boss.lanceTy) < 2.1) {
-          damagePlayer('HYPERION THERMAL LANCE');
+          damagePlayer('ATLAS-IX THERMAL CANNON');
           if (state.mode !== 'playing') return;
         }
       } else if (boss.lanceTimer <= 0) {

@@ -12,10 +12,10 @@ export function createWaveDirector(rng) {
     if (isBossWave) {
       return {
         wave: waveNumber,
-        title: `HYPERION-IX MK.${1 + Math.floor(waveNumber / 3)}`,
-        subtitle: 'ESCALATED SKY-CARRIER INTERCEPTION',
+        title: `ATLAS-IX MK.${1 + Math.floor(waveNumber / 3)}`,
+        subtitle: 'ESCALATED AIRBORNE COMMAND INTERCEPTION',
         boss: {
-          name: `HYPERION-IX SKY-CARRIER MK.${1 + Math.floor(waveNumber / 3)}`,
+          name: `ATLAS-IX COMMAND FORTRESS MK.${1 + Math.floor(waveNumber / 3)}`,
           hp: 1550 + loopScale * 280,
           turretHp: 220 + loopScale * 40,
         },
