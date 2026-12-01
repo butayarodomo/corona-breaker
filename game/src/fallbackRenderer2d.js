@@ -62,24 +62,18 @@ export function createFallbackRenderer2d(canvas, camera) {
     ctx.fillStyle = seaGrad;
     ctx.fillRect(0, horizonY, width, height - horizonY);
 
-    // Perspective ocean speed grid + scrolling overhead arches
-    ctx.strokeStyle = 'rgba(130, 200, 255, 0.22)';
-    ctx.lineWidth = 1.5;
-    for (let x = -48; x <= 48; x += 12) {
-      projectToScreen(x, -8, -200, ptA);
-      projectToScreen(x, -8, 10, ptB);
+    // Organic shimmering ocean waves & horizon sunset glow
+    const scrollOffset = (elapsed * sim.state.forwardSpeed) % 48;
+    for (let z = -200 + scrollOffset; z < 12; z += 28) {
+      projectToScreen(-68, -8, z, ptA);
+      projectToScreen(68, -8, z, ptB);
+      const midX = (ptA.x + ptB.x) * 0.5;
+      const amp = 4 + Math.max(0, 1 - Math.abs(z) / 180) * 6;
+      ctx.strokeStyle = 'rgba(130, 210, 255, 0.16)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(ptA.x, ptA.y);
-      ctx.lineTo(ptB.x, ptB.y);
-      ctx.stroke();
-    }
-    const scrollOffset = (elapsed * sim.state.forwardSpeed) % 40;
-    for (let z = -200 + scrollOffset; z < 10; z += 40) {
-      projectToScreen(-60, -8, z, ptA);
-      projectToScreen(60, -8, z, ptB);
-      ctx.beginPath();
-      ctx.moveTo(ptA.x, ptA.y);
-      ctx.lineTo(ptB.x, ptB.y);
+      ctx.quadraticCurveTo(midX, ptA.y - amp * Math.sin(elapsed * 2 + z), ptB.x, ptB.y);
       ctx.stroke();
     }
   }

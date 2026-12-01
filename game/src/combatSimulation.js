@@ -78,6 +78,9 @@ export function createCombatSimulation({
   const projVec = new THREE.Vector3();
   const camTarget = new THREE.Vector3();
   const camLookTarget = new THREE.Vector3();
+  const wingtipL = new THREE.Vector3();
+  const wingtipR = new THREE.Vector3();
+  let camRoll = 0;
   let nextId = 1;
 
   function addTrauma(amount) {
@@ -554,8 +557,8 @@ export function createCombatSimulation({
       m.life -= dt;
       m.smokeTimer -= dt;
       if (m.smokeTimer <= 0) {
-        m.smokeTimer = 0.025;
-        vfx.spawnSmoke(m.x, m.y, m.z, 0xf2f7ff, 0.9, 0.65);
+        m.smokeTimer = 0.014;
+        vfx.spawnSmoke(m.x, m.y, m.z, 0xf6fbff, 0.85, 0.72);
       }
 
       // Resolve target position
@@ -646,8 +649,10 @@ export function createCombatSimulation({
       const e = state.enemies[i];
       // Cruise fast until reaching dogfight range z = -85..-30, then bank smoothly
       const targetZSpeed = e.z < -78 ? e.speedZ * 1.45 : e.z < -26 ? e.speedZ * 0.28 : e.speedZ * 1.35;
+      const nextX = THREE.MathUtils.clamp(e.anchorX + Math.sin(state.elapsed * 1.6 + e.phase) * 5.2, -17, 17);
+      e.vx = (nextX - e.x) / Math.max(0.001, dt);
+      e.x = nextX;
       e.z += targetZSpeed * dt;
-      e.x = THREE.MathUtils.clamp(e.anchorX + Math.sin(state.elapsed * 1.6 + e.phase) * 5.2, -17, 17);
       e.y = THREE.MathUtils.clamp(e.anchorY + Math.cos(state.elapsed * 1.3 + e.phase) * 2.4, 2.5, 14.5);
 
       e.visual.root.position.set(e.x, e.y, e.z);
@@ -960,15 +965,19 @@ export function createCombatSimulation({
     playerMesh.update(dt, state.elapsed, {
       bankTilt: player.bankTilt,
       pitchTilt: player.pitchTilt,
+      yawLead: -state.aimNdcX * 0.18,
       rollAngle: player.rollAngle,
       rolling: player.rollTimer > 0,
       boosting: player.boosting,
       invulnTimer: player.invulnTimer,
     });
+    playerMesh.getWingtipWorldPositions(wingtipL, wingtipR);
 
     vfx.update(dt, state.elapsed, {
       forwardSpeed: activeWorldSpeed,
       boosting: player.boosting,
+      wingtipL,
+      wingtipR,
       playerBolts: state.playerBolts,
       playerMissiles: state.playerMissiles,
       enemyBullets: state.enemyBullets,
@@ -991,7 +1000,8 @@ export function createCombatSimulation({
     camera.position.lerp(camTarget, Math.min(1, dt * 10));
     camLookTarget.set(player.x * 0.62, player.y * 0.72 + 1.5, -52);
     camera.lookAt(camLookTarget);
-    camera.rotation.z = player.bankTilt * -0.18;
+    camRoll = THREE.MathUtils.lerp(camRoll, player.bankTilt * -0.22, Math.min(1, dt * 8));
+    camera.rotation.z = camRoll;
 
     const targetFov = (player.boosting ? FLIGHT_CONFIG.boostFov : FLIGHT_CONFIG.cameraFov) + state.fovPunch;
     if (Math.abs(camera.fov - targetFov) > 0.05) {

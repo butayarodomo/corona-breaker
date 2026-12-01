@@ -65,7 +65,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.spawnEnemy('sniper', 10.8, 7.6, -56);
     sim.spawnEnemy('viper', 2.4, 6.4, -28);
 
-    // Player curved homing missiles + billowing smoke trail puffs!
+    // Player curved homing missiles + silky vapor smoke ribbons
     const missilePaths = [
       { x: -3.8, y: 6.2, z: -12, vx: -18, vy: 12, vz: -90 },
       { x: 0.4, y: 6.8, z: -15, vx: 16, vy: 14, vz: -92 },
@@ -73,8 +73,9 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     ];
     for (const mp of missilePaths) {
       sim.state.playerMissiles.push({ isEnemy: false, ...mp, life: 2.0, smokeTimer: 0 });
-      for (let k = 1; k <= 6; k += 1) {
-        vfx.spawnSmoke(mp.x - mp.vx * 0.025 * k, mp.y - mp.vy * 0.025 * k, mp.z + k * 2.2, 0xf2f7ff, 1.0 - k * 0.06, 0.8);
+      for (let k = 1; k <= 16; k += 1) {
+        const arc = Math.sin(k * 0.25) * 0.4;
+        vfx.spawnSmoke(mp.x - mp.vx * 0.012 * k + arc, mp.y - mp.vy * 0.012 * k, mp.z + k * 1.15, 0xf6fbff, 0.92 - k * 0.025, 0.85);
       }
     }
 
@@ -101,7 +102,15 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     vfx.spawnExplosion(-8.4, 8.6, -40, 26, PALETTE.shardGold, 6, 18, 1.6, 0.7);
     vfx.spawnExplosion(-8.4, 8.6, -40, 18, PALETTE.enemyCoral, 5, 15, 1.4, 0.6);
 
-    sim.update(0.016);
+    // Seed continuous wingtip ribbons by running 10 micro-frames and restoring boost state
+    for (let s = 0; s < 10; s += 1) {
+      sim.player.boosting = true;
+      sim.state.forwardSpeed = 295;
+      sim.update(0.012);
+    }
+    sim.player.boosting = true;
+    sim.state.forwardSpeed = 295;
+    sim.state.mach = 2.8;
     return true;
   }
 
