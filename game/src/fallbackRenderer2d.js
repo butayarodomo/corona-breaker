@@ -13,16 +13,19 @@ function hexCss(hex, alpha = 1) {
 export function createFallbackRenderer2d(canvas, camera) {
   const ctx = canvas.getContext('2d');
   const proj = new THREE.Vector3();
-  let width = window.innerWidth;
-  let height = window.innerHeight;
+  const turretVec = new THREE.Vector3();
+  let width = Math.max(1, window.innerWidth);
+  let height = Math.max(1, window.innerHeight);
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  let lastElapsed = 0;
+  let scrollDist = 0;
 
   function resize(w, h) {
-    width = w;
-    height = h;
+    width = Math.max(1, w);
+    height = Math.max(1, h);
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.max(1, Math.floor(w * dpr));
-    canvas.height = Math.max(1, Math.floor(h * dpr));
+    canvas.width = Math.max(1, Math.floor(width * dpr));
+    canvas.height = Math.max(1, Math.floor(height * dpr));
   }
   resize(width, height);
 
@@ -63,7 +66,10 @@ export function createFallbackRenderer2d(canvas, camera) {
     ctx.fillRect(0, horizonY, width, height - horizonY);
 
     // Organic shimmering ocean waves & horizon sunset glow
-    const scrollOffset = (elapsed * sim.state.forwardSpeed) % 48;
+    if (elapsed < lastElapsed) scrollDist = 0;
+    scrollDist += Math.max(0, elapsed - lastElapsed) * sim.state.forwardSpeed;
+    lastElapsed = elapsed;
+    const scrollOffset = scrollDist % 28;
     for (let z = -200 + scrollOffset; z < 12; z += 28) {
       projectToScreen(-68, -8, z, ptA);
       projectToScreen(68, -8, z, ptB);
@@ -88,6 +94,7 @@ export function createFallbackRenderer2d(canvas, camera) {
     for (const b of sim.state.beams) {
       projectToScreen(b.x, b.y, b.z, ptA);
       projectToScreen(b.tx, b.ty, b.tz, ptB);
+      if (ptA.z > 1 && ptB.z > 1) continue;
       ctx.strokeStyle = hexCss(b.color, b.firing ? 0.9 : 0.45);
       ctx.lineWidth = b.firing ? 10 : 4;
       ctx.beginPath();
@@ -96,27 +103,44 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.stroke();
     }
 
-    // Boss Sky-Carrier
+    // Boss Sky-Carrier + Turret Pods
     if (sim.state.boss) {
       const boss = sim.state.boss;
       projectToScreen(boss.x, boss.y, boss.z, ptA);
-      const s = ptA.scale;
-      ctx.fillStyle = '#252e40';
-      ctx.strokeStyle = hexCss(PALETTE.bossGold);
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(ptA.x - 110 * s, ptA.y + 8 * s);
-      ctx.lineTo(ptA.x, ptA.y - 28 * s);
-      ctx.lineTo(ptA.x + 110 * s, ptA.y + 8 * s);
-      ctx.lineTo(ptA.x + 55 * s, ptA.y + 26 * s);
-      ctx.lineTo(ptA.x - 55 * s, ptA.y + 26 * s);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = hexCss(PALETTE.shardGold);
-      ctx.beginPath();
-      ctx.arc(ptA.x, ptA.y, 18 * s, 0, Math.PI * 2);
-      ctx.fill();
+      if (ptA.z <= 1) {
+        const s = ptA.scale;
+        ctx.fillStyle = '#252e40';
+        ctx.strokeStyle = hexCss(PALETTE.bossGold);
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(ptA.x - 110 * s, ptA.y + 8 * s);
+        ctx.lineTo(ptA.x, ptA.y - 28 * s);
+        ctx.lineTo(ptA.x + 110 * s, ptA.y + 8 * s);
+        ctx.lineTo(ptA.x + 55 * s, ptA.y + 26 * s);
+        ctx.lineTo(ptA.x - 55 * s, ptA.y + 26 * s);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = hexCss(PALETTE.shardGold);
+        ctx.beginPath();
+        ctx.arc(ptA.x, ptA.y, 18 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        for (const td of boss.turrets) {
+          if (!td.alive) continue;
+          sim.getTurretWorldPos(td.index, turretVec);
+          projectToScreen(turretVec.x, turretVec.y, turretVec.z, ptB);
+          if (ptB.z > 1) continue;
+          ctx.fillStyle = hexCss(PALETTE.bossGold);
+          ctx.beginPath();
+          ctx.arc(ptB.x, ptB.y, Math.max(4, 11 * ptB.scale), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = hexCss(PALETTE.enemyCoral);
+          ctx.beginPath();
+          ctx.arc(ptB.x, ptB.y, Math.max(2.5, 6 * ptB.scale), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
     }
 
     // Enemy aircraft
@@ -141,6 +165,7 @@ export function createFallbackRenderer2d(canvas, camera) {
     // Player & Enemy Missiles (no per-frame spread allocation)
     for (const m of sim.state.playerMissiles) {
       projectToScreen(m.x, m.y, m.z, ptA);
+      if (ptA.z > 1) continue;
       ctx.fillStyle = hexCss(PALETTE.shardGold);
       ctx.beginPath();
       ctx.arc(ptA.x, ptA.y, 5, 0, Math.PI * 2);
@@ -148,6 +173,7 @@ export function createFallbackRenderer2d(canvas, camera) {
     }
     for (const m of sim.state.enemyMissiles) {
       projectToScreen(m.x, m.y, m.z, ptA);
+      if (ptA.z > 1) continue;
       ctx.fillStyle = hexCss(PALETTE.enemyCoral);
       ctx.beginPath();
       ctx.arc(ptA.x, ptA.y, 6, 0, Math.PI * 2);
@@ -159,6 +185,7 @@ export function createFallbackRenderer2d(canvas, camera) {
     ctx.lineWidth = 3;
     for (const b of sim.state.playerBolts) {
       projectToScreen(b.x, b.y, b.z, ptA);
+      if (ptA.z > 1) continue;
       projectToScreen(b.x - b.vx * 0.02, b.y - b.vy * 0.02, b.z - b.vz * 0.02, ptB);
       ctx.beginPath();
       ctx.moveTo(ptA.x, ptA.y);
@@ -169,6 +196,7 @@ export function createFallbackRenderer2d(canvas, camera) {
     // Enemy Flak Bullets
     for (const b of sim.state.enemyBullets) {
       projectToScreen(b.x, b.y, b.z, ptA);
+      if (ptA.z > 1) continue;
       ctx.fillStyle = '#090710';
       ctx.beginPath();
       ctx.arc(ptA.x, ptA.y, 8, 0, Math.PI * 2);

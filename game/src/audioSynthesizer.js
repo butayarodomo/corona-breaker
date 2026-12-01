@@ -36,20 +36,24 @@ export function createAudioSynthesizer() {
     return setMuted(!muted);
   }
 
-  function playTone(freqStart, freqEnd, duration, type = 'triangle', vol = 0.22) {
+  function playTone(freqStart, freqEnd, duration, type = 'triangle', vol = 0.22, delay = 0) {
     if (!ensureUnlocked() || !ctx || !masterGain) return;
-    const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(24, freqEnd), now + duration);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
-    osc.connect(gain);
-    gain.connect(masterGain);
-    osc.start(now);
-    osc.stop(now + duration + 0.01);
+    try {
+      const start = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freqStart, start);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, freqEnd), start + duration);
+      gain.gain.setValueAtTime(vol, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+      osc.connect(gain);
+      gain.connect(masterGain);
+      osc.start(start);
+      osc.stop(start + duration + 0.01);
+    } catch {
+      // Ignore transient Web Audio timing errors
+    }
   }
 
   function playVulcan() {
@@ -83,7 +87,7 @@ export function createAudioSynthesizer() {
 
   function playWaveClear() {
     playTone(523, 784, 0.16, 'triangle', 0.2);
-    setTimeout(() => playTone(784, 1046, 0.24, 'triangle', 0.22), 90);
+    playTone(784, 1046, 0.24, 'triangle', 0.22, 0.09);
   }
 
   function isMuted() {

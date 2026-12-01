@@ -56,6 +56,7 @@ function createWingtipRibbon(scene) {
 
   const history = [];
   function pushPoint(x, y, z, forwardDz) {
+    if (forwardDz <= 0 && history.length > 0) return;
     for (let i = 0; i < history.length; i += 1) {
       history[i].z += forwardDz * 0.48;
     }
@@ -78,6 +79,8 @@ function createWingtipRibbon(scene) {
 
   function reset() {
     history.length = 0;
+    positions.fill(0);
+    geo.attributes.position.needsUpdate = true;
   }
 
   function dispose() {

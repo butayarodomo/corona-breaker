@@ -233,6 +233,7 @@ export function buildCorridorWorld(library) {
   const clusterCount = 16;
   const puffsPerCluster = 3;
   const cloudMesh = new THREE.InstancedMesh(cloudPuffGeo, cloudMat, clusterCount * puffsPerCluster);
+  cloudMesh.frustumCulled = false;
   const clouds = [];
   const dummy = new THREE.Object3D();
   for (let i = 0; i < clusterCount; i += 1) {

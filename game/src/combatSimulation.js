@@ -73,6 +73,7 @@ export function createCombatSimulation({
     timeScale: 1,
     trauma: 0,
     fovPunch: 0,
+    gameOverLockTimer: 0,
   };
 
   const projVec = new THREE.Vector3();
@@ -80,8 +81,25 @@ export function createCombatSimulation({
   const camLookTarget = new THREE.Vector3();
   const wingtipL = new THREE.Vector3();
   const wingtipR = new THREE.Vector3();
+  const turretPos = new THREE.Vector3();
   let camRoll = 0;
   let nextId = 1;
+
+  function syncBossTransform() {
+    const boss = state.boss;
+    if (!boss) return;
+    boss.x = Math.sin(state.elapsed * 0.45) * 7.5;
+    boss.y = 9.8 + Math.cos(state.elapsed * 0.6) * 2.0;
+    boss.z = -46 + Math.sin(state.elapsed * 0.35) * 4.0;
+    bossVisual.root.position.set(boss.x, boss.y, boss.z);
+    bossVisual.root.rotation.z = Math.sin(state.elapsed * 0.45) * -0.14;
+    bossVisual.root.updateMatrixWorld(true);
+  }
+
+  function getTurretWorldPos(index, out = turretPos) {
+    bossVisual.turrets[index].group.getWorldPosition(out);
+    return out;
+  }
 
   function addTrauma(amount) {
     state.trauma = Math.min(1, state.trauma + amount);
@@ -143,6 +161,8 @@ export function createCombatSimulation({
   function spawnBoss(bossCfg) {
     bossVisual.root.visible = true;
     bossVisual.root.position.set(0, 9.8, -46);
+    bossVisual.root.rotation.z = 0;
+    bossVisual.root.updateMatrixWorld(true);
     state.boss = {
       name: bossCfg.name,
       x: 0,
@@ -205,6 +225,8 @@ export function createCombatSimulation({
     state.timeScale = 1;
     state.trauma = 0;
     state.fovPunch = 0;
+    state.gameOverLockTimer = 0;
+    camRoll = 0;
     state.mode = startPlaying ? 'playing' : 'title';
     startWave(1);
     if (!startPlaying) {
@@ -280,6 +302,7 @@ export function createCombatSimulation({
     if (scoring.state.lives <= 0) {
       state.deathReason = `${reason} — WAVE ${String(state.wave).padStart(2, '0')}`;
       state.mode = 'gameover';
+      state.gameOverLockTimer = 0.55;
       scoring.recordFinalScore();
     } else {
       scoring.addCallout('HULL HIT!', player.x, player.y + 1.6, player.z - 4, '#ff3358');
@@ -314,10 +337,10 @@ export function createCombatSimulation({
       const boss = state.boss;
       for (const td of boss.turrets) {
         if (!td.alive) continue;
-        const off = bossVisual.turrets[td.index].localOffset;
-        const tx = boss.x + off.x;
-        const ty = boss.y + off.y;
-        const tz = boss.z + off.z;
+        getTurretWorldPos(td.index, turretPos);
+        const tx = turretPos.x;
+        const ty = turretPos.y;
+        const tz = turretPos.z;
         projVec.set(tx, ty, tz).project(camera);
         if (projVec.z > 1) continue;
         const dist = Math.hypot(projVec.x - state.aimNdcX, projVec.y - state.aimNdcY);
@@ -467,7 +490,8 @@ export function createCombatSimulation({
     }
     state.aimWorld.set(state.aimNdcX * 42, 7.5 + state.aimNdcY * 24, -105);
 
-    // Compute active locks
+    // Sync Boss world transform & compute active locks
+    syncBossTransform();
     updateLocks();
 
     // 3. Vulcan & Homing Missile fire
@@ -522,10 +546,10 @@ export function createCombatSimulation({
         const boss = state.boss;
         for (const td of boss.turrets) {
           if (!td.alive) continue;
-          const off = bossVisual.turrets[td.index].localOffset;
-          const tx = boss.x + off.x;
-          const ty = boss.y + off.y;
-          const tz = boss.z + off.z;
+          getTurretWorldPos(td.index, turretPos);
+          const tx = turretPos.x;
+          const ty = turretPos.y;
+          const tz = turretPos.z;
           if (Math.hypot(b.x - tx, b.y - ty, b.z - tz) <= 2.4) {
             td.hp -= FLIGHT_CONFIG.vulcanDamage;
             vfx.spawnExplosion(b.x, b.y, b.z, 5, PALETTE.shardGold, 4, 12, 0.85, 0.28, rng);
@@ -576,10 +600,10 @@ export function createCombatSimulation({
       } else if (m.targetKind === 'turret' && state.boss) {
         const td = state.boss.turrets[m.turretIdx];
         if (td && td.alive) {
-          const off = bossVisual.turrets[m.turretIdx].localOffset;
-          tx = state.boss.x + off.x;
-          ty = state.boss.y + off.y;
-          tz = state.boss.z + off.z;
+          getTurretWorldPos(m.turretIdx, turretPos);
+          tx = turretPos.x;
+          ty = turretPos.y;
+          tz = turretPos.z;
         }
       } else if (m.targetKind === 'boss' && state.boss) {
         tx = state.boss.x;
@@ -616,10 +640,10 @@ export function createCombatSimulation({
         const boss = state.boss;
         for (const td of boss.turrets) {
           if (!td.alive) continue;
-          const off = bossVisual.turrets[td.index].localOffset;
-          const bx = boss.x + off.x;
-          const by = boss.y + off.y;
-          const bz = boss.z + off.z;
+          getTurretWorldPos(td.index, turretPos);
+          const bx = turretPos.x;
+          const by = turretPos.y;
+          const bz = turretPos.z;
           if (Math.hypot(m.x - bx, m.y - by, m.z - bz) <= 3.2) {
             td.hp -= 115;
             vfx.spawnExplosion(m.x, m.y, m.z, 14, PALETTE.shardGold, 6, 18, 1.2, 0.48, rng);
@@ -682,7 +706,7 @@ export function createCombatSimulation({
           });
           if (firing && Math.hypot(player.x - e.lockX, player.y - e.lockY) < 1.9) {
             damagePlayer('SNIPER RAILBEAM IMPACT');
-            if (state.mode !== 'playing') break;
+            if (state.mode !== 'playing') return;
           }
         } else if (e.fireTimer <= 0) {
           e.fireTimer = e.fireInterval;
@@ -738,10 +762,6 @@ export function createCombatSimulation({
     if (state.boss) {
       const boss = state.boss;
       boss.hitFlash = Math.max(0, boss.hitFlash - dt * 5);
-      boss.x = Math.sin(state.elapsed * 0.45) * 7.5;
-      boss.y = 9.8 + Math.cos(state.elapsed * 0.6) * 2.0;
-      boss.z = -46 + Math.sin(state.elapsed * 0.35) * 4.0;
-      bossVisual.root.position.set(boss.x, boss.y, boss.z);
 
       const aliveTurrets = boss.turrets.filter((t) => t.alive);
       boss.exposed = aliveTurrets.length === 0;
@@ -751,10 +771,10 @@ export function createCombatSimulation({
         td.fireTimer -= dt;
         if (td.fireTimer <= 0) {
           td.fireTimer = boss.exposed ? 1.2 : 1.75;
-          const off = bossVisual.turrets[td.index].localOffset;
-          const tx = boss.x + off.x * 1.32;
-          const ty = boss.y + off.y * 1.32;
-          const tz = boss.z + off.z * 1.32;
+          getTurretWorldPos(td.index, turretPos);
+          const tx = turretPos.x;
+          const ty = turretPos.y;
+          const tz = turretPos.z;
           const dx = player.x - tx;
           const dy = player.y - ty;
           const dz = player.z - tz;
@@ -817,6 +837,7 @@ export function createCombatSimulation({
         });
         if (firing && Math.hypot(player.x - boss.lanceTx, player.y - boss.lanceTy) < 2.1) {
           damagePlayer('HYPERION THERMAL LANCE');
+          if (state.mode !== 'playing') return;
         }
       } else if (boss.lanceTimer <= 0) {
         boss.lanceTimer = boss.exposed ? 3.2 : 4.6;
@@ -839,7 +860,7 @@ export function createCombatSimulation({
       if (Math.hypot(b.x - player.x, b.y - player.y, b.z - player.z) <= b.radius + FLIGHT_CONFIG.hitRadius) {
         state.enemyBullets.splice(i, 1);
         damagePlayer(b.sourceLabel);
-        if (state.mode !== 'playing') break;
+        if (state.mode !== 'playing') return;
         i = Math.min(i, state.enemyBullets.length);
         continue;
       }
@@ -877,7 +898,7 @@ export function createCombatSimulation({
       if (Math.hypot(m.x - player.x, m.y - player.y, m.z - player.z) <= 1.15 + FLIGHT_CONFIG.hitRadius) {
         state.enemyMissiles.splice(i, 1);
         damagePlayer(m.sourceLabel);
-        if (state.mode !== 'playing') break;
+        if (state.mode !== 'playing') return;
         i = Math.min(i, state.enemyMissiles.length);
         continue;
       }
@@ -933,7 +954,8 @@ export function createCombatSimulation({
       state.elapsed += dt;
       stepAttractMode(dt);
     } else if (state.mode === 'gameover') {
-      if (sampled.confirm) {
+      state.gameOverLockTimer = Math.max(0, state.gameOverLockTimer - dt);
+      if (sampled.confirm && state.gameOverLockTimer <= 0) {
         audio.ensureUnlocked();
         resetRun(true);
         input.endFrame();
@@ -973,17 +995,19 @@ export function createCombatSimulation({
     });
     playerMesh.getWingtipWorldPositions(wingtipL, wingtipR);
 
-    vfx.update(dt, state.elapsed, {
-      forwardSpeed: activeWorldSpeed,
-      boosting: player.boosting,
-      wingtipL,
-      wingtipR,
-      playerBolts: state.playerBolts,
-      playerMissiles: state.playerMissiles,
-      enemyBullets: state.enemyBullets,
-      enemyMissiles: state.enemyMissiles,
-      beams: state.beams,
-    });
+    if (state.mode !== 'paused') {
+      vfx.update(dt, state.elapsed, {
+        forwardSpeed: activeWorldSpeed,
+        boosting: player.boosting,
+        wingtipL,
+        wingtipR,
+        playerBolts: state.playerBolts,
+        playerMissiles: state.playerMissiles,
+        enemyBullets: state.enemyBullets,
+        enemyMissiles: state.enemyMissiles,
+        beams: state.beams,
+      });
+    }
 
     // Chase Camera behind jet + trauma shake + Afterburner FOV punch
     state.trauma = Math.max(0, state.trauma - 1.7 * dt);
@@ -1022,6 +1046,7 @@ export function createCombatSimulation({
     worldGroup,
     spawnEnemy,
     spawnBoss,
+    getTurretWorldPos,
     resetRun,
     update,
     dispose() {

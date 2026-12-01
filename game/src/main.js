@@ -57,7 +57,7 @@ if (renderer) {
 
 const camera = new THREE.PerspectiveCamera(
   FLIGHT_CONFIG.cameraFov,
-  window.innerWidth / window.innerHeight,
+  Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
   0.5,
   480,
 );
@@ -127,8 +127,8 @@ hud.bindActions({
 });
 
 function onResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
+  const w = Math.max(1, window.innerWidth);
+  const h = Math.max(1, window.innerHeight);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (renderer) renderer.setSize(w, h, false);
@@ -148,6 +148,10 @@ window.__gameDebug = () => ({
   locks: sim.state.lockedTargets.length,
   enemies: sim.state.enemies.length,
   missiles: sim.state.playerMissiles.length,
+  bossHp: sim.state.boss ? Math.round(sim.state.boss.hp) : 0,
+  bossTurretsAlive: sim.state.boss ? sim.state.boss.turrets.filter((t) => t.alive).length : 0,
+  deathReason: sim.state.deathReason,
+  gameOverLockTimer: sim.state.gameOverLockTimer,
   triangles: renderer ? renderer.info.render.triangles : 0,
   drawCalls: renderer ? renderer.info.render.calls : 0,
   geometries: renderer ? renderer.info.memory.geometries : 0,

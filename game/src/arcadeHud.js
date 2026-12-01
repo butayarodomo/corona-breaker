@@ -173,6 +173,9 @@ export function createArcadeHud(rootEl, camera) {
 
   let lastLives = -1;
   let lastLockCount = -1;
+  let lastTitleScoresKey = '';
+  let lastLockHtml = '';
+  let lastCalloutHtml = '';
 
   function renderLives(count) {
     if (count === lastLives) return;
@@ -252,9 +255,13 @@ export function createArcadeHud(rootEl, camera) {
     el.overlayGameOver.classList.toggle('hidden', simState.mode !== 'gameover');
 
     if (simState.mode === 'title') {
-      el.titleScores.innerHTML = scoreState.topScores
-        .map((s, idx) => `<span>#${idx + 1} ${s.toLocaleString('en-US')}</span>`)
-        .join('');
+      const key = scoreState.topScores.join(',');
+      if (key !== lastTitleScoresKey) {
+        lastTitleScoresKey = key;
+        el.titleScores.innerHTML = scoreState.topScores
+          .map((s, idx) => `<span>#${idx + 1} ${s.toLocaleString('en-US')}</span>`)
+          .join('');
+      }
       el.titleCredits.textContent = `CREDITS ${String(scoreState.credits).padStart(2, '0')} · ${scoreState.lives} LIVES`;
     }
 
@@ -293,7 +300,10 @@ export function createArcadeHud(rootEl, camera) {
         lockHtml += `<div class="lock-diamond" style="left:${sx}px;top:${sy}px"><span>LOCK 0${i + 1}</span></div>`;
       }
     }
-    el.locksLayer.innerHTML = lockHtml;
+    if (lockHtml !== lastLockHtml) {
+      lastLockHtml = lockHtml;
+      el.locksLayer.innerHTML = lockHtml;
+    }
 
     let calloutHtml = '';
     for (const c of scoreState.callouts) {
@@ -304,7 +314,10 @@ export function createArcadeHud(rootEl, camera) {
       const opacity = Math.min(1, (c.life / c.maxLife) * 1.4).toFixed(2);
       calloutHtml += `<div class="callout" style="left:${sx}px;top:${sy}px;color:${c.color};opacity:${opacity}">${c.text}</div>`;
     }
-    el.callouts.innerHTML = calloutHtml;
+    if (calloutHtml !== lastCalloutHtml) {
+      lastCalloutHtml = calloutHtml;
+      el.callouts.innerHTML = calloutHtml;
+    }
   }
 
   return { bindActions, update };
