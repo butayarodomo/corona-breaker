@@ -211,7 +211,7 @@ export function injectFresnelHitRim(material, rimColorHex, rimStrength = 1.15) {
 }
 
 export function createMaterialLibrary(renderer) {
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
   const deckTex = buildHexDeckTextures(maxAniso);
   const armorTex = buildArmorTrimTexture(maxAniso);
 
