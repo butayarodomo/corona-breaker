@@ -1,7 +1,7 @@
 // Corona Breaker entrypoint: behind-the-jet 3D WebGL renderer, Canvas 2D fallback, lighting, and loop.
 
 import * as THREE from 'three';
-import { FLIGHT_CONFIG, PALETTE } from './gameConfig.js';
+import { FLIGHT_CONFIG, PALETTE, WEAPON_TIERS } from './gameConfig.js';
 import { createSeededRandom } from './seededRandom.js';
 import { createMaterialLibrary, createStudioEnvironment } from './materialLibrary.js';
 import { buildCorridorWorld } from './corridorWorldBuilder.js';
@@ -150,6 +150,9 @@ window.__gameDebug = () => ({
   missiles: sim.state.playerMissiles.length,
   bossHp: sim.state.boss ? Math.round(sim.state.boss.hp) : 0,
   bossTurretsAlive: sim.state.boss ? sim.state.boss.turrets.filter((t) => t.alive).length : 0,
+  weaponLevel: sim.state.weaponLevel,
+  weaponName: WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, sim.state.weaponLevel - 1))].name,
+  pickups: sim.state.pickups.length,
   deathReason: sim.state.deathReason,
   gameOverLockTimer: sim.state.gameOverLockTimer,
   triangles: renderer ? renderer.info.render.triangles : 0,

@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { PALETTE } from './gameConfig.js';
 
-const MAX_VULCAN = 140;
+const MAX_VULCAN = 220;
+const MAX_PICKUPS = 12;
 const MAX_MISSILES = 48;
 const MAX_ENEMY_BULLETS = 220;
 const MAX_SMOKE = 380;
@@ -104,15 +105,31 @@ export function createVfxPipeline(scene) {
   const ribbonL = createWingtipRibbon(root);
   const ribbonR = createWingtipRibbon(root);
 
-  // 1. Player Vulcan twin tracer streaks
+  // 1. Player Vulcan twin tracer streaks (per-tier instance tint)
   const vulcanGeo = new THREE.CylinderGeometry(0.08, 0.08, 3.6, 8);
   vulcanGeo.rotateX(Math.PI / 2);
-  const vulcanMat = new THREE.MeshBasicMaterial({ color: 0x8efcff });
+  const vulcanMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const vulcanMesh = new THREE.InstancedMesh(vulcanGeo, vulcanMat, MAX_VULCAN);
   vulcanMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   vulcanMesh.frustumCulled = false;
   vulcanMesh.count = 0;
   root.add(vulcanMesh);
+
+  // 1b. Glowing 3D Weapon Upgrade Pods
+  const pickupCoreGeo = new THREE.OctahedronGeometry(0.82, 0);
+  const pickupCoreMat = new THREE.MeshBasicMaterial({ color: PALETTE.pickupGold });
+  const pickupCoreMesh = new THREE.InstancedMesh(pickupCoreGeo, pickupCoreMat, MAX_PICKUPS);
+  pickupCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pickupCoreMesh.frustumCulled = false;
+  pickupCoreMesh.count = 0;
+
+  const pickupRingGeo = new THREE.TorusGeometry(1.22, 0.11, 10, 28);
+  const pickupRingMat = new THREE.MeshBasicMaterial({ color: PALETTE.lockEmerald });
+  const pickupRingMesh = new THREE.InstancedMesh(pickupRingGeo, pickupRingMat, MAX_PICKUPS);
+  pickupRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  pickupRingMesh.frustumCulled = false;
+  pickupRingMesh.count = 0;
+  root.add(pickupCoreMesh, pickupRingMesh);
 
   // 2. Sculpted Homing Missiles
   const missileGeo = new THREE.ConeGeometry(0.26, 2.0, 12);
@@ -297,8 +314,32 @@ export function createVfxPipeline(scene) {
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       vulcanMesh.setMatrixAt(i, dummy.matrix);
+      tempColor.setHex(b.color ?? 0x8efcff);
+      vulcanMesh.setColorAt(i, tempColor);
     }
     vulcanMesh.instanceMatrix.needsUpdate = true;
+    if (vulcanMesh.instanceColor) vulcanMesh.instanceColor.needsUpdate = true;
+
+    // Weapon Upgrade Pods
+    const pickups = state.pickups || [];
+    const pCount = Math.min(pickups.length, MAX_PICKUPS);
+    pickupCoreMesh.count = pCount;
+    pickupRingMesh.count = pCount;
+    for (let i = 0; i < pCount; i += 1) {
+      const pk = pickups[i];
+      const pulse = 1 + Math.sin(elapsed * 8 + pk.phase) * 0.14;
+      dummy.position.set(pk.x, pk.y, pk.z);
+      dummy.rotation.set(elapsed * 2.2, elapsed * 3.4, 0);
+      dummy.scale.setScalar(pulse);
+      dummy.updateMatrix();
+      pickupCoreMesh.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(elapsed * 3.1, -elapsed * 2.5, elapsed * 1.4);
+      dummy.scale.setScalar(pulse * 1.06);
+      dummy.updateMatrix();
+      pickupRingMesh.setMatrixAt(i, dummy.matrix);
+    }
+    pickupCoreMesh.instanceMatrix.needsUpdate = true;
+    pickupRingMesh.instanceMatrix.needsUpdate = true;
 
     // Homing missiles
     const pm = state.playerMissiles;
@@ -460,6 +501,10 @@ export function createVfxPipeline(scene) {
     ribbonR.dispose();
     vulcanGeo.dispose();
     vulcanMat.dispose();
+    pickupCoreGeo.dispose();
+    pickupCoreMat.dispose();
+    pickupRingGeo.dispose();
+    pickupRingMat.dispose();
     missileGeo.dispose();
     missileMat.dispose();
     bulletCoreGeo.dispose();

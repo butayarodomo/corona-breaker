@@ -1,6 +1,7 @@
-// Fighter-jet arcade HUD: lock-on diamonds, aim reticle, missile warning, Mach meter, Title & Game Over.
+// Fighter-jet arcade HUD: lock-on diamonds, weapon upgrade tier, aim reticle, Mach meter, Title & Game Over.
 
 import * as THREE from 'three';
+import { WEAPON_TIERS } from './gameConfig.js';
 
 export function createArcadeHud(rootEl, camera) {
   const projVec = new THREE.Vector3();
@@ -38,6 +39,10 @@ export function createArcadeHud(rootEl, camera) {
       </div>
 
       <div class="hud-corner hud-right">
+        <div class="corona-header">
+          <span class="hud-label wpn-name" id="hud-wpn-name">LV.1 TWIN VULCAN</span>
+          <div class="wpn-pips" id="hud-wpn-pips"></div>
+        </div>
         <div class="corona-header">
           <span class="hud-label">MULTI-LOCK SALVO</span>
           <div class="lock-pips" id="hud-locks"></div>
@@ -136,6 +141,8 @@ export function createArcadeHud(rootEl, camera) {
     hiscore: rootEl.querySelector('#hud-hiscore'),
     chain: rootEl.querySelector('#hud-chain'),
     kills: rootEl.querySelector('#hud-kills'),
+    wpnName: rootEl.querySelector('#hud-wpn-name'),
+    wpnPips: rootEl.querySelector('#hud-wpn-pips'),
     lockPips: rootEl.querySelector('#hud-locks'),
     boostPct: rootEl.querySelector('#hud-boost-pct'),
     boostFill: rootEl.querySelector('#hud-boost-fill'),
@@ -173,6 +180,8 @@ export function createArcadeHud(rootEl, camera) {
 
   let lastLives = -1;
   let lastLockCount = -1;
+  let lastMaxLocks = -1;
+  let lastWeaponLevel = -1;
   let lastTitleScoresKey = '';
   let lastLockHtml = '';
   let lastCalloutHtml = '';
@@ -187,11 +196,25 @@ export function createArcadeHud(rootEl, camera) {
     el.lives.innerHTML = html;
   }
 
-  function renderLockPips(count) {
-    if (count === lastLockCount) return;
-    lastLockCount = count;
+  function renderWeaponTier(level) {
+    if (level === lastWeaponLevel) return;
+    lastWeaponLevel = level;
+    const tier = WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, level - 1))];
+    el.wpnName.textContent = `LV.${tier.level} ${tier.name}`;
+    el.wpnName.classList.toggle('max', level >= WEAPON_TIERS.length);
     let html = '';
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 1; i <= WEAPON_TIERS.length; i += 1) {
+      html += `<span class="wpn-pip ${i <= level ? 'active' : ''} ${level >= WEAPON_TIERS.length ? 'max' : ''}"></span>`;
+    }
+    el.wpnPips.innerHTML = html;
+  }
+
+  function renderLockPips(count, maxLocks) {
+    if (count === lastLockCount && maxLocks === lastMaxLocks) return;
+    lastLockCount = count;
+    lastMaxLocks = maxLocks;
+    let html = '';
+    for (let i = 0; i < maxLocks; i += 1) {
       html += `<span class="lock-pip ${i < count ? 'locked' : ''}"></span>`;
     }
     el.lockPips.innerHTML = html;
@@ -207,8 +230,10 @@ export function createArcadeHud(rootEl, camera) {
   }
 
   function update(simState, scoreState, muted) {
+    const tier = WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, (simState.weaponLevel ?? 1) - 1))];
     renderLives(scoreState.lives);
-    renderLockPips(simState.lockedTargets.length);
+    renderWeaponTier(simState.weaponLevel ?? 1);
+    renderLockPips(simState.lockedTargets.length, tier.maxLocks);
     el.credits.textContent = `CREDITS ${String(scoreState.credits).padStart(2, '0')}`;
     el.mach.textContent = simState.forwardSpeed > 220 ? `MACH ${simState.mach.toFixed(1)} BOOST` : `MACH ${simState.mach.toFixed(1)}`;
     el.mach.classList.toggle('boosting', simState.forwardSpeed > 220);

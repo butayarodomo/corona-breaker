@@ -43,10 +43,12 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.player.pitchTilt = 0.08;
     sim.player.boosting = true;
     sim.player.invulnTimer = 0;
+    sim.state.weaponLevel = 3;
     sim.state.forwardSpeed = 295;
     sim.state.mach = 2.8;
     sim.state.aimNdcX = 0.04;
     sim.state.aimNdcY = 0.14;
+    sim.spawnWeaponPickup(-4.4, 7.2, -24);
 
     scoring.state.score = 62850;
     scoring.state.highScore = 74200;
@@ -79,16 +81,17 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       }
     }
 
-    // Vulcan tracer stream
+    // Upgraded LV.3 Plasma Lance tracer stream
     for (let k = 0; k < 5; k += 1) {
-      for (const s of [-0.75, 0.75]) {
+      for (const s of [-1.4, -0.5, 0.5, 1.4]) {
         sim.state.playerBolts.push({
-          x: sim.player.x + s + k * 0.5,
+          x: sim.player.x + s + k * 0.45,
           y: sim.player.y + k * 0.35,
           z: sim.player.z - 4 - k * 5.2,
           vx: 14,
           vy: 10,
           vz: -280,
+          color: 0x4dff9e,
           life: 0.7,
         });
       }
@@ -134,6 +137,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.player.bankTilt = -0.32;
     sim.player.boosting = true;
     sim.player.invulnTimer = 0;
+    sim.state.weaponLevel = 4;
     sim.state.forwardSpeed = 285;
     sim.state.mach = 2.7;
     sim.state.aimNdcX = 0;

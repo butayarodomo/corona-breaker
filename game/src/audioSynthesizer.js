@@ -90,6 +90,12 @@ export function createAudioSynthesizer() {
     playTone(784, 1046, 0.24, 'triangle', 0.22, 0.09);
   }
 
+  function playWeaponUpgrade() {
+    playTone(523, 560, 0.11, 'triangle', 0.22, 0);
+    playTone(659, 700, 0.12, 'triangle', 0.22, 0.075);
+    playTone(1046, 1180, 0.22, 'triangle', 0.26, 0.15);
+  }
+
   function isMuted() {
     return muted;
   }
@@ -106,5 +112,6 @@ export function createAudioSynthesizer() {
     playJetDestroy,
     playPlayerHit,
     playWaveClear,
+    playWeaponUpgrade,
   };
 }

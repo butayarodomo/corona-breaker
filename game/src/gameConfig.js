@@ -51,7 +51,15 @@ export const PALETTE = Object.freeze({
   bossCrimson: 0xe6294f,
   lockEmerald: 0x3dff9c,
   shardGold: 0xffd24c,
+  pickupGold: 0xffe066,
 });
+
+export const WEAPON_TIERS = Object.freeze([
+  { level: 1, name: 'TWIN VULCAN', interval: 0.08, damage: 15, missileDamage: 120, maxLocks: 6, splash: 0, boltColor: 0x8efcff, muzzles: [{ x: -0.75, y: -0.1, sx: 0, sy: 0 }, { x: 0.75, y: -0.1, sx: 0, sy: 0 }] },
+  { level: 2, name: 'QUAD SPREAD', interval: 0.072, damage: 17, missileDamage: 140, maxLocks: 7, splash: 0, boltColor: 0x52ffec, muzzles: [{ x: -1.45, y: -0.05, sx: -7, sy: 0 }, { x: -0.58, y: -0.1, sx: 0, sy: 0 }, { x: 0.58, y: -0.1, sx: 0, sy: 0 }, { x: 1.45, y: -0.05, sx: 7, sy: 0 }] },
+  { level: 3, name: 'PLASMA LANCE', interval: 0.066, damage: 19, missileDamage: 165, maxLocks: 8, splash: 2.8, boltColor: 0x4dff9e, muzzles: [{ x: -1.65, y: 0, sx: -9, sy: 1 }, { x: -0.72, y: -0.1, sx: -2, sy: 0 }, { x: 0, y: 0.12, sx: 0, sy: 0 }, { x: 0.72, y: -0.1, sx: 2, sy: 0 }, { x: 1.65, y: 0, sx: 9, sy: 1 }] },
+  { level: 4, name: 'CORONA OVERDRIVE', interval: 0.058, damage: 21, missileDamage: 195, maxLocks: 8, splash: 4.5, boltColor: 0xffdf5c, muzzles: [{ x: -1.8, y: 0.04, sx: -12, sy: 1.5 }, { x: -1.05, y: -0.08, sx: -4.5, sy: 0 }, { x: -0.35, y: 0.1, sx: 0, sy: 0 }, { x: 0.35, y: 0.1, sx: 0, sy: 0 }, { x: 1.05, y: -0.08, sx: 4.5, sy: 0 }, { x: 1.8, y: 0.04, sx: 12, sy: 1.5 }] },
+]);
 
 export const SCORING_CONFIG = Object.freeze({
   killBase: 450,

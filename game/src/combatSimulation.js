@@ -1,7 +1,7 @@
 // Supersonic behind-the-jet 3D combat loop: auto-sweep multi-lock, homing missiles, barrel roll, and chase cam.
 
 import * as THREE from 'three';
-import { FLIGHT_CONFIG, PALETTE, SCORING_CONFIG } from './gameConfig.js';
+import { FLIGHT_CONFIG, PALETTE, SCORING_CONFIG, WEAPON_TIERS } from './gameConfig.js';
 import { buildValkyrieJet } from './jetMeshBuilder.js';
 import { createEnemyMeshFactory } from './enemyMeshBuilder.js';
 import { buildSkyCarrierBoss } from './bossMeshBuilder.js';
@@ -60,10 +60,13 @@ export function createCombatSimulation({
     playerMissiles: [],
     enemyBullets: [],
     enemyMissiles: [],
+    pickups: [],
     beams: [],
     lockedTargets: [], // [{ kind:'enemy'|'turret'|'boss', id, turretIdx, x, y, z, ndcX, ndcY }]
     boss: null,
     missileWarning: false,
+    weaponLevel: 1,
+    killDropCount: 0,
     aimNdcX: 0,
     aimNdcY: 0.08,
     aimWorld: new THREE.Vector3(0, 6.5, -110),
@@ -110,6 +113,21 @@ export function createCombatSimulation({
     state.timeScale = 0.06;
   }
 
+  function getWeaponTier() {
+    return WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, state.weaponLevel - 1))];
+  }
+
+  function spawnWeaponPickup(x, y, z) {
+    if (state.pickups.length >= 12) state.pickups.shift();
+    state.pickups.push({
+      x: THREE.MathUtils.clamp(x, -FLIGHT_CONFIG.maxX * 0.9, FLIGHT_CONFIG.maxX * 0.9),
+      y: THREE.MathUtils.clamp(y, FLIGHT_CONFIG.minY + 0.8, FLIGHT_CONFIG.maxY - 0.8),
+      z,
+      phase: rng.range(0, Math.PI * 2),
+      life: 9.0,
+    });
+  }
+
   function clearEntities() {
     for (const e of state.enemies) worldGroup.remove(e.visual.root);
     state.enemies.length = 0;
@@ -117,6 +135,7 @@ export function createCombatSimulation({
     state.playerMissiles.length = 0;
     state.enemyBullets.length = 0;
     state.enemyMissiles.length = 0;
+    state.pickups.length = 0;
     state.beams.length = 0;
     state.lockedTargets.length = 0;
     state.boss = null;
@@ -127,6 +146,7 @@ export function createCombatSimulation({
   function spawnEnemy(type, x, y, z) {
     const visual = enemyFactory.create(type);
     visual.root.position.set(x, y, z);
+    visual.root.rotation.y = Math.PI;
     worldGroup.add(visual.root);
 
     const waveScale = 1 + (state.wave - 1) * 0.16;
@@ -220,6 +240,8 @@ export function createCombatSimulation({
     state.aimNdcX = 0;
     state.aimNdcY = 0.08;
     state.missileWarning = false;
+    state.weaponLevel = 1;
+    state.killDropCount = 0;
     state.deathReason = '';
     state.hitstopTimer = 0;
     state.timeScale = 1;
@@ -254,6 +276,10 @@ export function createCombatSimulation({
     scoring.registerKill(e.scoreValue, e.x, e.y, e.z, byMissile ? 'MISSILE KILL' : null, byMissile, player.boosting);
     addTrauma(byMissile ? 0.34 : 0.22);
     audio.playJetDestroy(e.type !== 'viper');
+    state.killDropCount += 1;
+    if (state.killDropCount === 1 || e.type === 'bomber' || state.killDropCount % 4 === 0) {
+      spawnWeaponPickup(e.x, e.y, e.z);
+    }
   }
 
   function damageBoss(amount, byMissile = false) {
@@ -283,6 +309,7 @@ export function createCombatSimulation({
 
     scoring.state.lives -= 1;
     scoring.state.multiplier = Math.max(1, Math.floor(scoring.state.multiplier / 2));
+    if (state.weaponLevel > 1) state.weaponLevel -= 1;
     player.invulnTimer = FLIGHT_CONFIG.invulnDuration;
 
     // Clear nearby flak and missiles safely so damage is readable & fair
@@ -305,7 +332,7 @@ export function createCombatSimulation({
       state.gameOverLockTimer = 0.55;
       scoring.recordFinalScore();
     } else {
-      scoring.addCallout('HULL HIT!', player.x, player.y + 1.6, player.z - 4, '#ff3358');
+      scoring.addCallout(`HULL HIT! WPN LV.${state.weaponLevel}`, player.x, player.y + 1.6, player.z - 4, '#ff3358');
     }
   }
 
@@ -378,7 +405,8 @@ export function createCombatSimulation({
     }
 
     candidates.sort((a, b) => a.dist - b.dist);
-    state.lockedTargets = candidates.slice(0, FLIGHT_CONFIG.maxLocks);
+    const maxLocks = getWeaponTier().maxLocks;
+    state.lockedTargets = candidates.slice(0, maxLocks);
     if (state.mode === 'playing' && state.lockedTargets.length > prevCount) {
       audio.playLockBeep(state.lockedTargets.length);
     }
@@ -393,7 +421,7 @@ export function createCombatSimulation({
     addTrauma(0.18);
     state.fovPunch = Math.max(state.fovPunch, 2.2);
 
-    const count = Math.min(FLIGHT_CONFIG.maxLocks, targets.length);
+    const count = Math.min(getWeaponTier().maxLocks, targets.length);
     for (let i = 0; i < count; i += 1) {
       const t = targets[i];
       const side = i % 2 === 0 ? -1 : 1;
@@ -494,25 +522,28 @@ export function createCombatSimulation({
     syncBossTransform();
     updateLocks();
 
-    // 3. Vulcan & Homing Missile fire
+    // 3. Vulcan & Homing Missile fire (scaled by active Weapon Upgrade Tier)
     player.fireTimer = Math.max(0, player.fireTimer - dt);
     if (sampled.firing && player.fireTimer <= 0) {
-      player.fireTimer = FLIGHT_CONFIG.vulcanInterval;
+      const tier = getWeaponTier();
+      player.fireTimer = tier.interval;
       audio.playVulcan();
       const dx = state.aimWorld.x - player.x;
       const dy = state.aimWorld.y - player.y;
       const dz = state.aimWorld.z - player.z;
       const len = Math.hypot(dx, dy, dz) || 1;
       const spd = FLIGHT_CONFIG.vulcanSpeed;
-      for (const side of [-0.75, 0.75]) {
-        if (state.playerBolts.length >= 136) break;
+      for (const mz of tier.muzzles) {
+        if (state.playerBolts.length >= 216) break;
         state.playerBolts.push({
-          x: player.x + side,
-          y: player.y - 0.1,
+          x: player.x + mz.x,
+          y: player.y + mz.y,
           z: player.z - 1.5,
-          vx: (dx / len) * spd,
-          vy: (dy / len) * spd,
+          vx: (dx / len) * spd + mz.sx,
+          vy: (dy / len) * spd + mz.sy,
           vz: (dz / len) * spd,
+          damage: tier.damage,
+          color: tier.boltColor,
           life: 0.75,
         });
       }
@@ -530,12 +561,13 @@ export function createCombatSimulation({
       b.z += b.vz * dt;
       b.life -= dt;
       let hit = false;
+      const dmg = b.damage ?? FLIGHT_CONFIG.vulcanDamage;
 
       for (let j = state.enemies.length - 1; j >= 0; j -= 1) {
         const e = state.enemies[j];
         if (Math.hypot(b.x - e.x, b.y - e.y, b.z - e.z) <= e.radius + 1.2) {
-          e.hp -= FLIGHT_CONFIG.vulcanDamage;
-          vfx.spawnExplosion(b.x, b.y, b.z, 4, PALETTE.heroCyan, 3, 10, 0.75, 0.25, rng);
+          e.hp -= dmg;
+          vfx.spawnExplosion(b.x, b.y, b.z, 4, b.color ?? PALETTE.heroCyan, 3, 10, 0.75, 0.25, rng);
           if (e.hp <= 0) destroyEnemy(j, false);
           hit = true;
           break;
@@ -551,12 +583,13 @@ export function createCombatSimulation({
           const ty = turretPos.y;
           const tz = turretPos.z;
           if (Math.hypot(b.x - tx, b.y - ty, b.z - tz) <= 2.4) {
-            td.hp -= FLIGHT_CONFIG.vulcanDamage;
+            td.hp -= dmg;
             vfx.spawnExplosion(b.x, b.y, b.z, 5, PALETTE.shardGold, 4, 12, 0.85, 0.28, rng);
             if (td.hp <= 0) {
               td.alive = false;
               vfx.spawnExplosion(tx, ty, tz, 26, PALETTE.enemyCoral, 7, 24, 1.4, 0.65, rng);
               scoring.registerKill(3200, tx, ty, tz, 'TURRET SEVERED', false, player.boosting);
+              spawnWeaponPickup(tx, ty, tz);
               addTrauma(0.4);
               audio.playJetDestroy(true);
             }
@@ -566,7 +599,7 @@ export function createCombatSimulation({
         }
         if (!hit && Math.hypot(b.x - boss.x, b.y - boss.y, b.z - boss.z) <= boss.radius) {
           const aliveTurrets = boss.turrets.filter((t) => t.alive).length;
-          damageBoss(FLIGHT_CONFIG.vulcanDamage * (aliveTurrets === 0 ? 1.0 : 0.45), false);
+          damageBoss(dmg * (aliveTurrets === 0 ? 1.0 : 0.45), false);
           vfx.spawnExplosion(b.x, b.y, b.z, 4, PALETTE.bossGold, 4, 11, 0.8, 0.24, rng);
           hit = true;
         }
@@ -625,12 +658,24 @@ export function createCombatSimulation({
       m.z += m.vz * dt;
 
       let detonated = false;
+      const tier = getWeaponTier();
       for (let j = state.enemies.length - 1; j >= 0; j -= 1) {
         const e = state.enemies[j];
         if (Math.hypot(m.x - e.x, m.y - e.y, m.z - e.z) <= e.radius + 2.2) {
-          e.hp -= 120;
+          const hitId = e.id;
+          e.hp -= tier.missileDamage;
           if (e.hp <= 0) destroyEnemy(j, true);
           else vfx.spawnExplosion(m.x, m.y, m.z, 14, PALETTE.shardGold, 5, 16, 1.1, 0.45, rng);
+          if (tier.splash > 0) {
+            for (let k = state.enemies.length - 1; k >= 0; k -= 1) {
+              const other = state.enemies[k];
+              if (!other || other.id === hitId) continue;
+              if (Math.hypot(m.x - other.x, m.y - other.y, m.z - other.z) <= other.radius + tier.splash) {
+                other.hp -= tier.missileDamage * 0.45;
+                if (other.hp <= 0) destroyEnemy(k, true);
+              }
+            }
+          }
           detonated = true;
           break;
         }
@@ -645,11 +690,12 @@ export function createCombatSimulation({
           const by = turretPos.y;
           const bz = turretPos.z;
           if (Math.hypot(m.x - bx, m.y - by, m.z - bz) <= 3.2) {
-            td.hp -= 115;
+            td.hp -= tier.missileDamage;
             vfx.spawnExplosion(m.x, m.y, m.z, 14, PALETTE.shardGold, 6, 18, 1.2, 0.48, rng);
             if (td.hp <= 0) {
               td.alive = false;
               scoring.registerKill(3200, bx, by, bz, 'TURRET SEVERED', true, player.boosting);
+              spawnWeaponPickup(bx, by, bz);
               audio.playJetDestroy(true);
             }
             detonated = true;
@@ -658,7 +704,7 @@ export function createCombatSimulation({
         }
         if (!detonated && Math.hypot(m.x - boss.x, m.y - boss.y, m.z - boss.z) <= boss.radius + 1.5) {
           const aliveTurrets = boss.turrets.filter((t) => t.alive).length;
-          damageBoss(110 * (aliveTurrets === 0 ? 1.0 : 0.55), true);
+          damageBoss(tier.missileDamage * (aliveTurrets === 0 ? 1.0 : 0.55), true);
           vfx.spawnExplosion(m.x, m.y, m.z, 16, PALETTE.shardGold, 6, 18, 1.3, 0.5, rng);
           detonated = true;
         }
@@ -667,20 +713,22 @@ export function createCombatSimulation({
       if (detonated || m.life <= 0 || m.z < -210) state.playerMissiles.splice(i, 1);
     }
 
-    // 6. Update Enemy Squadrons (zoom in from distance, hover/weave in attack zone, then break past)
+    // 6. Update Enemy Squadrons (sculpted jets banking smoothly along flight vector)
     state.beams.length = 0;
     for (let i = state.enemies.length - 1; i >= 0; i -= 1) {
       const e = state.enemies[i];
-      // Cruise fast until reaching dogfight range z = -85..-30, then bank smoothly
       const targetZSpeed = e.z < -78 ? e.speedZ * 1.45 : e.z < -26 ? e.speedZ * 0.28 : e.speedZ * 1.35;
       const nextX = THREE.MathUtils.clamp(e.anchorX + Math.sin(state.elapsed * 1.6 + e.phase) * 5.2, -17, 17);
+      const nextY = THREE.MathUtils.clamp(e.anchorY + Math.cos(state.elapsed * 1.3 + e.phase) * 2.4, 2.5, 14.5);
       e.vx = (nextX - e.x) / Math.max(0.001, dt);
+      e.vy = (nextY - e.y) / Math.max(0.001, dt);
       e.x = nextX;
+      e.y = nextY;
       e.z += targetZSpeed * dt;
-      e.y = THREE.MathUtils.clamp(e.anchorY + Math.cos(state.elapsed * 1.3 + e.phase) * 2.4, 2.5, 14.5);
 
       e.visual.root.position.set(e.x, e.y, e.z);
-      e.visual.root.lookAt(player.x, player.y, player.z + 10);
+      const targetYaw = Math.PI + THREE.MathUtils.clamp(Math.atan2(e.vx * 0.45 + (player.x - e.x) * 0.25, Math.max(8, targetZSpeed)), -0.58, 0.58);
+      e.visual.root.rotation.y = THREE.MathUtils.lerp(e.visual.root.rotation.y, targetYaw, Math.min(1, dt * 8));
       e.visual.animate(state.elapsed, e);
 
       // Firing when in visible forward corridor (-110..-14)
@@ -906,7 +954,38 @@ export function createCombatSimulation({
     }
     state.missileWarning = warning;
 
-    // 10. Wave Clear Check
+    // 10. Weapon Upgrade Pickups (magnetic tractor & tier progression)
+    for (let i = state.pickups.length - 1; i >= 0; i -= 1) {
+      const p = state.pickups[i];
+      p.life -= dt;
+      p.z += 28 * dt;
+      p.y += Math.sin(state.elapsed * 5 + p.phase) * 0.6 * dt;
+      const dist = Math.hypot(player.x - p.x, player.y - p.y, player.z - p.z);
+      if (dist < 10.5) {
+        const pull = Math.min(1, dt * 7.5);
+        p.x = THREE.MathUtils.lerp(p.x, player.x, pull);
+        p.y = THREE.MathUtils.lerp(p.y, player.y, pull);
+        p.z = THREE.MathUtils.lerp(p.z, player.z, pull);
+      }
+      if (dist <= 3.5) {
+        state.pickups.splice(i, 1);
+        audio.playWeaponUpgrade();
+        vfx.spawnExplosion(p.x, p.y, p.z, 18, PALETTE.lockEmerald, 5, 16, 1.1, 0.45, rng);
+        if (state.weaponLevel < WEAPON_TIERS.length) {
+          state.weaponLevel += 1;
+          scoring.state.afterburner = Math.min(100, scoring.state.afterburner + 25);
+          scoring.addCallout(`WEAPON LV.${state.weaponLevel} ${getWeaponTier().name}!`, player.x, player.y + 1.8, player.z - 6, '#7eff3b');
+        } else {
+          scoring.awardPoints(5000);
+          scoring.state.afterburner = 100;
+          scoring.addCallout('MAX OVERDRIVE +5,000!', player.x, player.y + 1.8, player.z - 6, '#ffd24c');
+        }
+        continue;
+      }
+      if (p.life <= 0 || p.z > 14) state.pickups.splice(i, 1);
+    }
+
+    // 11. Wave Clear Check
     if (state.spawnedGroups.size >= plan.groups.length && state.enemies.length === 0 && !state.boss) {
       scoring.awardPoints(SCORING_CONFIG.waveClearBonus + state.wave * 500);
       scoring.addCallout(`WAVE ${String(state.wave).padStart(2, '0')} CLEARED!`, 0, 9.5, -24, '#7eff3b');
@@ -923,10 +1002,14 @@ export function createCombatSimulation({
     state.forwardSpeed = FLIGHT_CONFIG.baseSpeed;
     for (let i = 0; i < state.enemies.length; i += 1) {
       const e = state.enemies[i];
-      e.x = e.anchorX + Math.sin(state.elapsed * 1.2 + i) * 3.0;
-      e.y = e.anchorY + Math.cos(state.elapsed * 1.4 + i) * 1.4;
+      const nx = e.anchorX + Math.sin(state.elapsed * 1.2 + i) * 3.0;
+      const ny = e.anchorY + Math.cos(state.elapsed * 1.4 + i) * 1.4;
+      e.vx = (nx - e.x) / Math.max(0.001, dt);
+      e.vy = (ny - e.y) / Math.max(0.001, dt);
+      e.x = nx;
+      e.y = ny;
       e.visual.root.position.set(e.x, e.y, e.z);
-      e.visual.root.lookAt(player.x, player.y, player.z + 10);
+      e.visual.root.rotation.y = Math.PI + THREE.MathUtils.clamp(e.vx * 0.04, -0.45, 0.45);
       e.visual.animate(state.elapsed, e);
     }
     updateLocks();
@@ -1005,6 +1088,7 @@ export function createCombatSimulation({
         playerMissiles: state.playerMissiles,
         enemyBullets: state.enemyBullets,
         enemyMissiles: state.enemyMissiles,
+        pickups: state.pickups,
         beams: state.beams,
       });
     }
@@ -1046,6 +1130,7 @@ export function createCombatSimulation({
     worldGroup,
     spawnEnemy,
     spawnBoss,
+    spawnWeaponPickup,
     getTurretWorldPos,
     resetRun,
     update,

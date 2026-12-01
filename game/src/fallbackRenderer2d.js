@@ -143,23 +143,80 @@ export function createFallbackRenderer2d(canvas, camera) {
       }
     }
 
-    // Enemy aircraft
+    // Sculpted enemy aircraft per class + banking
     for (const e of sim.state.enemies) {
       projectToScreen(e.x, e.y, e.z, ptA);
       if (ptA.z > 1) continue;
-      const s = Math.max(0.25, ptA.scale * 1.4);
+      const s = Math.max(0.25, ptA.scale * 1.45);
       const col = e.type === 'gunship' ? PALETTE.enemyAmber : e.type === 'sniper' ? PALETTE.enemyLime : e.type === 'bomber' ? PALETTE.enemyViolet : PALETTE.enemyCoral;
+      ctx.save();
+      ctx.translate(ptA.x, ptA.y);
+      ctx.rotate(Math.max(-0.55, Math.min(0.55, -(e.vx ?? 0) * 0.04)));
       ctx.fillStyle = hexCss(col);
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(ptA.x, ptA.y - 16 * s);
-      ctx.lineTo(ptA.x + 26 * s, ptA.y + 8 * s);
-      ctx.lineTo(ptA.x, ptA.y + 2 * s);
-      ctx.lineTo(ptA.x - 26 * s, ptA.y + 8 * s);
+      if (e.type === 'sniper') {
+        ctx.moveTo(0, -18 * s);
+        ctx.lineTo(10 * s, -4 * s);
+        ctx.lineTo(28 * s, -12 * s);
+        ctx.lineTo(12 * s, 8 * s);
+        ctx.lineTo(-12 * s, 8 * s);
+        ctx.lineTo(-28 * s, -12 * s);
+        ctx.lineTo(-10 * s, -4 * s);
+      } else if (e.type === 'gunship') {
+        ctx.moveTo(0, -14 * s);
+        ctx.lineTo(28 * s, -2 * s);
+        ctx.lineTo(24 * s, 12 * s);
+        ctx.lineTo(12 * s, 6 * s);
+        ctx.lineTo(-12 * s, 6 * s);
+        ctx.lineTo(-24 * s, 12 * s);
+        ctx.lineTo(-28 * s, -2 * s);
+      } else if (e.type === 'bomber') {
+        ctx.moveTo(0, -16 * s);
+        ctx.lineTo(36 * s, 4 * s);
+        ctx.lineTo(22 * s, 13 * s);
+        ctx.lineTo(0, 8 * s);
+        ctx.lineTo(-22 * s, 13 * s);
+        ctx.lineTo(-36 * s, 4 * s);
+      } else {
+        ctx.moveTo(0, -17 * s);
+        ctx.lineTo(24 * s, 6 * s);
+        ctx.lineTo(18 * s, 11 * s);
+        ctx.lineTo(0, 4 * s);
+        ctx.lineTo(-18 * s, 11 * s);
+        ctx.lineTo(-24 * s, 6 * s);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      ctx.fillStyle = '#9befff';
+      ctx.beginPath();
+      ctx.ellipse(0, -4 * s, 3.2 * s, 6 * s, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Weapon Upgrade Pods
+    for (const pk of sim.state.pickups) {
+      projectToScreen(pk.x, pk.y, pk.z, ptA);
+      if (ptA.z > 1) continue;
+      const r = Math.max(7, 13 * ptA.scale);
+      ctx.save();
+      ctx.translate(ptA.x, ptA.y);
+      ctx.rotate(elapsed * 2.4 + pk.phase);
+      ctx.strokeStyle = hexCss(PALETTE.lockEmerald);
+      ctx.fillStyle = hexCss(PALETTE.pickupGold);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Player & Enemy Missiles (no per-frame spread allocation)
@@ -180,13 +237,13 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.fill();
     }
 
-    // Player Vulcan bolts
-    ctx.strokeStyle = hexCss(PALETTE.heroCyan);
+    // Player Vulcan bolts (tinted per weapon tier)
     ctx.lineWidth = 3;
     for (const b of sim.state.playerBolts) {
       projectToScreen(b.x, b.y, b.z, ptA);
       if (ptA.z > 1) continue;
       projectToScreen(b.x - b.vx * 0.02, b.y - b.vy * 0.02, b.z - b.vz * 0.02, ptB);
+      ctx.strokeStyle = hexCss(b.color ?? PALETTE.heroCyan);
       ctx.beginPath();
       ctx.moveTo(ptA.x, ptA.y);
       ctx.lineTo(ptB.x, ptB.y);
