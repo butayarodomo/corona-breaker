@@ -539,11 +539,12 @@ export function createCombatSimulation({
           x: player.x + mz.x,
           y: player.y + mz.y,
           z: player.z - 1.5,
-          vx: (dx / len) * spd + mz.sx,
-          vy: (dy / len) * spd + mz.sy,
+          vx: (dx / len) * spd,
+          vy: (dy / len) * spd,
           vz: (dz / len) * spd,
           damage: tier.damage,
           color: tier.boltColor,
+          scale: tier.boltScale,
           life: 0.75,
         });
       }

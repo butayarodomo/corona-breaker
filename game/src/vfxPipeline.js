@@ -308,10 +308,11 @@ export function createVfxPipeline(scene) {
     vulcanMesh.count = Math.min(bolts.length, MAX_VULCAN);
     for (let i = 0; i < vulcanMesh.count; i += 1) {
       const b = bolts[i];
+      const sc = b.scale ?? 1;
       dummy.position.set(b.x, b.y, b.z);
       dirVec.set(b.vx, b.vy, b.vz).normalize();
       dummy.quaternion.setFromUnitVectors(upVec, dirVec);
-      dummy.scale.set(1, 1, 1);
+      dummy.scale.set(sc, sc, 0.9 + sc * 0.25);
       dummy.updateMatrix();
       vulcanMesh.setMatrixAt(i, dummy.matrix);
       tempColor.setHex(b.color ?? 0x8efcff);

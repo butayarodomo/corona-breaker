@@ -6,131 +6,16 @@ import { WEAPON_TIERS } from './gameConfig.js';
 export function createArcadeHud(rootEl, camera) {
   const projVec = new THREE.Vector3();
 
-  rootEl.innerHTML = `
-    <div class="hud-top">
-      <div class="hud-corner hud-left">
-        <div class="hud-label">PILOT LIVES</div>
-        <div class="lives-row" id="hud-lives"></div>
-        <div class="left-meta">
-          <span class="credits-pill" id="hud-credits">CREDITS 03</span>
-          <span class="mach-pill" id="hud-mach">MACH 1.6</span>
-        </div>
-      </div>
-
-      <div class="hud-center">
-        <div class="score-cluster">
-          <div class="score-block">
-            <span class="hud-label">SCORE</span>
-            <span class="score-value" id="hud-score">000,000</span>
-          </div>
-          <div class="wave-badge">
-            <span class="wave-tag">WAVE</span>
-            <span class="wave-num" id="hud-wave">01</span>
-          </div>
-          <div class="score-block hi-block">
-            <span class="hud-label">HI-SCORE</span>
-            <span class="hi-value" id="hud-hiscore">058,400</span>
-          </div>
-        </div>
-        <div class="chain-row">
-          <div class="chain-pill" id="hud-chain">×1 CHAIN</div>
-          <div class="graze-pill" id="hud-kills">KILLS 00</div>
-        </div>
-      </div>
-
-      <div class="hud-corner hud-right">
-        <div class="corona-header">
-          <span class="hud-label wpn-name" id="hud-wpn-name">LV.1 TWIN VULCAN</span>
-          <div class="wpn-pips" id="hud-wpn-pips"></div>
-        </div>
-        <div class="corona-header">
-          <span class="hud-label">MULTI-LOCK SALVO</span>
-          <div class="lock-pips" id="hud-locks"></div>
-        </div>
-        <div class="corona-header">
-          <span class="hud-label">AFTERBURNER [SHIFT]</span>
-          <span class="corona-pct" id="hud-boost-pct">100%</span>
-        </div>
-        <div class="corona-track">
-          <div class="corona-fill" id="hud-boost-fill"></div>
-        </div>
-        <div class="controls-mini">
-          <span class="key-pill" id="hud-salvo-hint">[E / R-CLICK] FIRE</span>
-          <button class="hud-btn" id="btn-mute" type="button">[M] AUDIO</button>
-          <button class="hud-btn" id="btn-restart" type="button">[R] RETRY</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="boss-bar hidden" id="hud-boss-bar">
-      <div class="boss-title" id="hud-boss-name">HYPERION-IX FLYING SKY-CARRIER</div>
-      <div class="boss-track"><div class="boss-fill" id="hud-boss-fill"></div></div>
-    </div>
-
-    <div class="wave-banner hidden" id="hud-wave-banner">
-      <div class="banner-wave" id="banner-wave-num">WAVE 01</div>
-      <div class="banner-title" id="banner-wave-title">SUNLIT ARCHIPELAGO</div>
-      <div class="banner-sub" id="banner-wave-sub">SWEEP TARGETS TO LOCK • [E] LAUNCH SALVO</div>
-    </div>
-
-    <div class="missile-warning hidden" id="hud-missile-warn">⚠ MISSILE INCOMING — PRESS [Q] BARREL ROLL!</div>
-
-    <div class="aim-reticle hidden" id="hud-reticle"></div>
-    <div class="locks-layer" id="hud-locks-layer"></div>
-    <div class="callouts-layer" id="hud-callouts"></div>
-
-    <div class="overlay hidden" id="overlay-title">
-      <div class="title-card">
-        <div class="eyebrow">SUPERSONIC 3D CHASE-CAM JET COMBAT</div>
-        <h1 class="game-title">CORONA BREAKER</h1>
-        <p class="title-tagline">Sweep your reticle to <strong>MULTI-LOCK ×6</strong> enemy jets, unleash curved missile salvos, and hit <strong>AFTERBURNER</strong> through canyon skies.</p>
-        <div class="title-stats">
-          <div class="stat-chip"><span>WASD / ARROWS</span>FLIGHT STEER</div>
-          <div class="stat-chip"><span>MOUSE / SPACE</span>AIM &amp; VULCAN</div>
-          <div class="stat-chip"><span>E / R-CLICK</span>HOMING SALVO</div>
-          <div class="stat-chip"><span>SHIFT / Q</span>BOOST / ROLL</div>
-        </div>
-        <div class="title-scores" id="title-top-scores"></div>
-        <div class="title-actions">
-          <button class="primary-cta" id="btn-start" type="button">PRESS ENTER OR CLICK TO SCRAMBLE</button>
-          <div class="credits-ready" id="title-credits">CREDITS 03 · 3 LIVES</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="overlay hidden" id="overlay-pause">
-      <div class="modal-card">
-        <div class="modal-tag">AUTOPILOT HOLD</div>
-        <h2 class="modal-heading">PAUSED</h2>
-        <p class="modal-sub">Press <strong>[P]</strong> or <strong>[ESC]</strong> to resume flight, or <strong>[R]</strong> for instant restart.</p>
-        <div class="modal-actions">
-          <button class="primary-cta" id="btn-resume" type="button">RESUME FLIGHT</button>
-          <button class="secondary-cta" id="btn-pause-restart" type="button">INSTANT RESTART [R]</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="overlay hidden" id="overlay-gameover">
-      <div class="modal-card gameover-card">
-        <div class="death-badge" id="go-death-reason">SHOT DOWN BY HYPERION HOMING MISSILE — WAVE 05</div>
-        <h2 class="gameover-title">GAME OVER</h2>
-        <div class="final-score-box">
-          <span class="final-label">FINAL SCORE</span>
-          <span class="final-value" id="go-final-score">000,000</span>
-          <span class="new-hi hidden" id="go-new-hi">NEW HIGH SCORE!</span>
-        </div>
-        <div class="go-grid">
-          <div class="go-cell"><span>HIGH SCORE</span><strong id="go-hiscore">058,400</strong></div>
-          <div class="go-cell"><span>WAVE REACHED</span><strong id="go-wave">01</strong></div>
-          <div class="go-cell"><span>MAX CHAIN</span><strong id="go-chain">×1</strong></div>
-          <div class="go-cell"><span>TARGETS DOWN</span><strong id="go-kills">0</strong></div>
-        </div>
-        <div class="modal-actions">
-          <button class="primary-cta" id="btn-retry" type="button">PLAY AGAIN [ENTER / R]</button>
-        </div>
-      </div>
-    </div>
-  `;
+  rootEl.innerHTML =
+    `<div class="hud-top"><div class="hud-corner hud-left"><div class="hud-label">PILOT LIVES</div><div class="lives-row" id="hud-lives"></div><div class="left-meta"><span class="credits-pill" id="hud-credits">CREDITS 03</span><span class="mach-pill" id="hud-mach">MACH 1.6</span></div></div>` +
+    `<div class="hud-center"><div class="score-cluster"><div class="score-block"><span class="hud-label">SCORE</span><span class="score-value" id="hud-score">000,000</span></div><div class="wave-badge"><span class="wave-tag">WAVE</span><span class="wave-num" id="hud-wave">01</span></div><div class="score-block hi-block"><span class="hud-label">HI-SCORE</span><span class="hi-value" id="hud-hiscore">058,400</span></div></div><div class="chain-row"><div class="chain-pill" id="hud-chain">×1 CHAIN</div><div class="graze-pill" id="hud-kills">KILLS 00</div></div></div>` +
+    `<div class="hud-corner hud-right"><div class="corona-header"><span class="hud-label wpn-name" id="hud-wpn-name">LV.1 TWIN VULCAN</span><div class="wpn-pips" id="hud-wpn-pips"></div></div><div class="corona-header"><span class="hud-label">MULTI-LOCK SALVO</span><div class="lock-pips" id="hud-locks"></div></div><div class="corona-header"><span class="hud-label">AFTERBURNER [SHIFT]</span><span class="corona-pct" id="hud-boost-pct">100%</span></div><div class="corona-track"><div class="corona-fill" id="hud-boost-fill"></div></div><div class="controls-mini"><span class="key-pill" id="hud-salvo-hint">[E / R-CLICK] FIRE</span><button class="hud-btn" id="btn-mute" type="button">[M] AUDIO</button><button class="hud-btn" id="btn-restart" type="button">[R] RETRY</button></div></div></div>` +
+    `<div class="boss-bar hidden" id="hud-boss-bar"><div class="boss-title" id="hud-boss-name">HYPERION-IX FLYING SKY-CARRIER</div><div class="boss-track"><div class="boss-fill" id="hud-boss-fill"></div></div></div>` +
+    `<div class="wave-banner hidden" id="hud-wave-banner"><div class="banner-wave" id="banner-wave-num">WAVE 01</div><div class="banner-title" id="banner-wave-title">SUNLIT ARCHIPELAGO</div><div class="banner-sub" id="banner-wave-sub">SWEEP TARGETS TO LOCK • [E] LAUNCH SALVO</div></div>` +
+    `<div class="missile-warning hidden" id="hud-missile-warn">⚠ MISSILE INCOMING — PRESS [Q] BARREL ROLL!</div><div class="aim-reticle hidden" id="hud-reticle"></div><div class="locks-layer" id="hud-locks-layer"></div><div class="callouts-layer" id="hud-callouts"></div>` +
+    `<div class="overlay hidden" id="overlay-title"><div class="title-card"><div class="eyebrow">SUPERSONIC 3D CHASE-CAM JET COMBAT</div><h1 class="game-title">CORONA BREAKER</h1><p class="title-tagline">Sweep your reticle to <strong>MULTI-LOCK ×6</strong> enemy jets, unleash curved missile salvos, and hit <strong>AFTERBURNER</strong> through canyon skies.</p><div class="title-stats"><div class="stat-chip"><span>WASD / ARROWS</span>FLIGHT STEER</div><div class="stat-chip"><span>MOUSE / SPACE</span>AIM &amp; VULCAN</div><div class="stat-chip"><span>E / R-CLICK</span>HOMING SALVO</div><div class="stat-chip"><span>SHIFT / Q</span>BOOST / ROLL</div></div><div class="title-scores" id="title-top-scores"></div><div class="title-actions"><button class="primary-cta" id="btn-start" type="button">PRESS ENTER OR CLICK TO SCRAMBLE</button><div class="credits-ready" id="title-credits">CREDITS 03 · 3 LIVES</div></div></div></div>` +
+    `<div class="overlay hidden" id="overlay-pause"><div class="modal-card"><div class="modal-tag">AUTOPILOT HOLD</div><h2 class="modal-heading">PAUSED</h2><p class="modal-sub">Press <strong>[P]</strong> or <strong>[ESC]</strong> to resume flight, or <strong>[R]</strong> for instant restart.</p><div class="modal-actions"><button class="primary-cta" id="btn-resume" type="button">RESUME FLIGHT</button><button class="secondary-cta" id="btn-pause-restart" type="button">INSTANT RESTART [R]</button></div></div></div>` +
+    `<div class="overlay hidden" id="overlay-gameover"><div class="modal-card gameover-card"><div class="death-badge" id="go-death-reason">SHOT DOWN BY HYPERION HOMING MISSILE — WAVE 05</div><h2 class="gameover-title">GAME OVER</h2><div class="final-score-box"><span class="final-label">FINAL SCORE</span><span class="final-value" id="go-final-score">000,000</span><span class="new-hi hidden" id="go-new-hi">NEW HIGH SCORE!</span></div><div class="go-grid"><div class="go-cell"><span>HIGH SCORE</span><strong id="go-hiscore">058,400</strong></div><div class="go-cell"><span>WAVE REACHED</span><strong id="go-wave">01</strong></div><div class="go-cell"><span>MAX CHAIN</span><strong id="go-chain">×1</strong></div><div class="go-cell"><span>TARGETS DOWN</span><strong id="go-kills">0</strong></div></div><div class="modal-actions"><button class="primary-cta" id="btn-retry" type="button">PLAY AGAIN [ENTER / R]</button></div></div></div>`;
 
   const el = {
     lives: rootEl.querySelector('#hud-lives'),

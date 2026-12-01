@@ -81,9 +81,9 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       }
     }
 
-    // Upgraded LV.3 Plasma Lance tracer stream
+    // Upgraded LV.3 Twin Plasma tracer stream (2 streams)
     for (let k = 0; k < 5; k += 1) {
-      for (const s of [-1.4, -0.5, 0.5, 1.4]) {
+      for (const s of [-0.86, 0.86]) {
         sim.state.playerBolts.push({
           x: sim.player.x + s + k * 0.45,
           y: sim.player.y + k * 0.35,
@@ -92,6 +92,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
           vy: 10,
           vz: -280,
           color: 0x4dff9e,
+          scale: 1.35,
           life: 0.7,
         });
       }

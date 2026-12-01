@@ -103,28 +103,40 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.stroke();
     }
 
-    // Boss Sky-Carrier + Turret Pods
+    // Sculpted Boss Sky-Carrier + Winglet Silhouette & Turret Pods
     if (sim.state.boss) {
       const boss = sim.state.boss;
       projectToScreen(boss.x, boss.y, boss.z, ptA);
       if (ptA.z <= 1) {
         const s = ptA.scale;
+        ctx.save();
+        ctx.translate(ptA.x, ptA.y);
+        ctx.rotate(Math.sin(elapsed * 0.45) * -0.14);
         ctx.fillStyle = '#252e40';
         ctx.strokeStyle = hexCss(PALETTE.bossGold);
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(ptA.x - 110 * s, ptA.y + 8 * s);
-        ctx.lineTo(ptA.x, ptA.y - 28 * s);
-        ctx.lineTo(ptA.x + 110 * s, ptA.y + 8 * s);
-        ctx.lineTo(ptA.x + 55 * s, ptA.y + 26 * s);
-        ctx.lineTo(ptA.x - 55 * s, ptA.y + 26 * s);
+        ctx.moveTo(0, -24 * s);
+        ctx.quadraticCurveTo(54 * s, -8 * s, 118 * s, 10 * s);
+        ctx.lineTo(126 * s, -12 * s);
+        ctx.lineTo(106 * s, 22 * s);
+        ctx.quadraticCurveTo(52 * s, 12 * s, 0, 26 * s);
+        ctx.quadraticCurveTo(-52 * s, 12 * s, -106 * s, 22 * s);
+        ctx.lineTo(-126 * s, -12 * s);
+        ctx.lineTo(-118 * s, 10 * s);
+        ctx.quadraticCurveTo(-54 * s, -8 * s, 0, -24 * s);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        ctx.fillStyle = '#8ae8ff';
+        ctx.beginPath();
+        ctx.ellipse(0, -10 * s, 10 * s, 16 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = hexCss(PALETTE.shardGold);
         ctx.beginPath();
-        ctx.arc(ptA.x, ptA.y, 18 * s, 0, Math.PI * 2);
+        ctx.arc(0, 0, 14 * s, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
 
         for (const td of boss.turrets) {
           if (!td.alive) continue;
@@ -237,12 +249,12 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.fill();
     }
 
-    // Player Vulcan bolts (tinted per weapon tier)
-    ctx.lineWidth = 3;
+    // Player Vulcan bolts (tinted & scaled per weapon tier)
     for (const b of sim.state.playerBolts) {
       projectToScreen(b.x, b.y, b.z, ptA);
       if (ptA.z > 1) continue;
       projectToScreen(b.x - b.vx * 0.02, b.y - b.vy * 0.02, b.z - b.vz * 0.02, ptB);
+      ctx.lineWidth = 3 * (b.scale ?? 1);
       ctx.strokeStyle = hexCss(b.color ?? PALETTE.heroCyan);
       ctx.beginPath();
       ctx.moveTo(ptA.x, ptA.y);

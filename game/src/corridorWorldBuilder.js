@@ -202,17 +202,49 @@ export function buildCorridorWorld(library) {
     islands.push(obj);
   }
 
-  // 4. Distant naval solar-cruiser silhouettes cruising far below
+  // 4. Sculpted stealth naval cruisers cruising below with wakes
   const cruisers = [];
-  const hullGeo = new THREE.BoxGeometry(3.6, 1.4, 15);
-  const bridgeGeo = new THREE.BoxGeometry(1.8, 2.2, 4.2);
+  const shipShape = new THREE.Shape();
+  shipShape.moveTo(0, -10.5);
+  shipShape.quadraticCurveTo(1.4, -5.5, 2.2, 0.5);
+  shipShape.quadraticCurveTo(2.1, 6.2, 1.35, 9.2);
+  shipShape.lineTo(-1.35, 9.2);
+  shipShape.quadraticCurveTo(-2.1, 6.2, -2.2, 0.5);
+  shipShape.quadraticCurveTo(-1.4, -5.5, 0, -10.5);
+  const shipHullGeo = new THREE.ExtrudeGeometry(shipShape, { depth: 1.05, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.22, bevelSegments: 3, curveSegments: 10 });
+  shipHullGeo.rotateX(Math.PI / 2);
+
+  const deckShape = new THREE.Shape();
+  deckShape.moveTo(0, -3.4);
+  deckShape.quadraticCurveTo(0.85, -1.5, 1.05, 1.8);
+  deckShape.lineTo(0.75, 3.6);
+  deckShape.lineTo(-0.75, 3.6);
+  deckShape.lineTo(-1.05, 1.8);
+  deckShape.quadraticCurveTo(-0.85, -1.5, 0, -3.4);
+  const deckGeo = new THREE.ExtrudeGeometry(deckShape, { depth: 1.15, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.16, bevelSegments: 2 });
+  deckGeo.rotateX(Math.PI / 2);
+
+  const mastGeo = new THREE.ConeGeometry(0.48, 2.5, 8);
+  const turretDomeGeo = new THREE.SphereGeometry(0.55, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const wakeGeo = new THREE.PlaneGeometry(5.6, 13);
+  wakeGeo.rotateX(-Math.PI / 2);
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xbcecff, transparent: true, opacity: 0.26, depthWrite: false });
+
   for (let i = 0; i < 3; i += 1) {
     const cruiser = new THREE.Group();
-    const hull = new THREE.Mesh(hullGeo, mats.gantrySteel);
-    const bridge = new THREE.Mesh(bridgeGeo, mats.gildedBronze);
-    bridge.position.set(0, 1.5, 2.2);
-    cruiser.add(hull, bridge);
-    cruiser.position.set((i - 1) * 26, -7.2, -90 - i * 85);
+    const hull = new THREE.Mesh(shipHullGeo, mats.gantrySteel);
+    const deck = new THREE.Mesh(deckGeo, mats.gantrySteel);
+    deck.position.set(0, 1.15, 0.6);
+    const bridgeVisor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.28, 1.2), mats.gildedBronze);
+    bridgeVisor.position.set(0, 1.25, -0.5);
+    const mast = new THREE.Mesh(mastGeo, mats.gildedBronze);
+    mast.position.set(0, 2.35, 1.3);
+    const turret = new THREE.Mesh(turretDomeGeo, mats.obsidianMetal);
+    turret.position.set(0, 0.35, -5.2);
+    const wake = new THREE.Mesh(wakeGeo, wakeMat);
+    wake.position.set(0, -0.45, 12.2);
+    cruiser.add(hull, deck, bridgeVisor, mast, turret, wake);
+    cruiser.position.set((i - 1) * 26, -7.25, -90 - i * 85);
     group.add(cruiser);
     cruisers.push(cruiser);
   }
@@ -261,9 +293,12 @@ export function buildCorridorWorld(library) {
       if (isl.position.z > 30) isl.position.z -= spanZ;
     }
 
-    for (const cr of cruisers) {
+    for (let i = 0; i < cruisers.length; i += 1) {
+      const cr = cruisers[i];
       cr.position.z += dz * 0.88;
       if (cr.position.z > 24) cr.position.z -= 260;
+      cr.rotation.z = Math.sin(elapsed * 1.4 + i) * 0.045;
+      cr.rotation.x = Math.cos(elapsed * 1.1 + i) * 0.022;
     }
 
     let idx = 0;

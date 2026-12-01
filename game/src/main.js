@@ -148,6 +148,7 @@ window.__gameDebug = () => ({
   locks: sim.state.lockedTargets.length,
   enemies: sim.state.enemies.length,
   missiles: sim.state.playerMissiles.length,
+  bolts: sim.state.playerBolts.length,
   bossHp: sim.state.boss ? Math.round(sim.state.boss.hp) : 0,
   bossTurretsAlive: sim.state.boss ? sim.state.boss.turrets.filter((t) => t.alive).length : 0,
   weaponLevel: sim.state.weaponLevel,
