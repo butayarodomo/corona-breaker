@@ -1,21 +1,21 @@
-// Corona Breaker entrypoint: WebGL renderer, lighting rig, simulation loop, and debug/shot hooks.
+// Corona Breaker entrypoint: behind-the-jet 3D WebGL renderer, Canvas 2D fallback, lighting, and loop.
 
 import * as THREE from 'three';
-import { ARENA_CONFIG, PALETTE } from './gameConfig.js';
+import { FLIGHT_CONFIG, PALETTE } from './gameConfig.js';
 import { createSeededRandom } from './seededRandom.js';
 import { createMaterialLibrary, createStudioEnvironment } from './materialLibrary.js';
-import { buildSolarForgeArena } from './arenaBuilder.js';
+import { buildCorridorWorld } from './corridorWorldBuilder.js';
 import { createVfxPipeline } from './vfxPipeline.js';
 import { createInputController } from './inputController.js';
 import { createWaveDirector } from './waveDirector.js';
-import { createGrazeScoring } from './grazeScoring.js';
+import { createLockOnScoring } from './lockOnScoring.js';
 import { createAudioSynthesizer } from './audioSynthesizer.js';
 import { createCombatSimulation } from './combatSimulation.js';
 import { createArcadeHud } from './arcadeHud.js';
 import { applyDeterministicShot } from './deterministicShots.js';
 import { createFallbackRenderer2d } from './fallbackRenderer2d.js';
 
-let activeCanvas = document.getElementById('game-canvas');
+const activeCanvas = document.getElementById('game-canvas');
 const hudRoot = document.getElementById('hud-root');
 
 function initWebGLRenderer(targetCanvas) {
@@ -34,12 +34,12 @@ function initWebGLRenderer(targetCanvas) {
       r.setSize(window.innerWidth, window.innerHeight, false);
       r.outputColorSpace = THREE.SRGBColorSpace;
       r.toneMapping = THREE.ACESFilmicToneMapping;
-      r.toneMappingExposure = 1.18;
+      r.toneMappingExposure = 1.15;
       r.shadowMap.enabled = true;
       r.shadowMap.type = THREE.PCFShadowMap;
       return r;
     } catch {
-      // Try next WebGL profile or fall back to Canvas 2D
+      // Fall through to minimal or Canvas 2D
     }
   }
   return null;
@@ -49,50 +49,36 @@ const renderer = initWebGLRenderer(activeCanvas);
 let fallback2d = null;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(PALETTE.bgAbyss);
-scene.fog = new THREE.FogExp2(PALETTE.bgAbyss, 0.0082);
+scene.background = new THREE.Color(PALETTE.skyZenith);
 if (renderer) {
   scene.environment = createStudioEnvironment(renderer);
   scene.environmentIntensity = 1.05;
 }
 
 const camera = new THREE.PerspectiveCamera(
-  ARENA_CONFIG.cameraFov,
+  FLIGHT_CONFIG.cameraFov,
   window.innerWidth / window.innerHeight,
   0.5,
-  240,
+  480,
 );
-camera.position.set(0, ARENA_CONFIG.cameraHeight, ARENA_CONFIG.cameraBackZ);
-camera.lookAt(0, 0.4, -2);
+camera.position.set(0, 8.8, FLIGHT_CONFIG.cameraZ);
+camera.lookAt(0, 6.5, -52);
 
 if (!renderer) {
-  const freshCanvas = document.createElement('canvas');
-  freshCanvas.id = 'game-canvas';
-  activeCanvas.replaceWith(freshCanvas);
-  activeCanvas = freshCanvas;
   fallback2d = createFallbackRenderer2d(activeCanvas, camera);
 }
 
-// Balanced 3-point arcade lighting rig (key + cool fill + warm rim)
-const hemiLight = new THREE.HemisphereLight(0x88bbff, 0x3b2410, 0.95);
+// Sunlit golden-hour 3-point sky lighting rig
+const hemiLight = new THREE.HemisphereLight(0x9ad0ff, 0x704224, 1.05);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(0xfff1d6, 2.55);
-keyLight.position.set(16, 32, 18);
-keyLight.castShadow = true;
-keyLight.shadow.mapSize.set(1024, 1024);
-keyLight.shadow.camera.near = 6;
-keyLight.shadow.camera.far = 88;
-keyLight.shadow.camera.left = -28;
-keyLight.shadow.camera.right = 28;
-keyLight.shadow.camera.top = 28;
-keyLight.shadow.camera.bottom = -28;
-keyLight.shadow.bias = -0.0006;
-scene.add(keyLight);
+const sunLight = new THREE.DirectionalLight(0xffebd0, 2.6);
+sunLight.position.set(12, 26, -32);
+scene.add(sunLight);
 
-const rimLight = new THREE.DirectionalLight(0x3cb8ff, 1.45);
-rimLight.position.set(-20, 14, -22);
-scene.add(rimLight);
+const fillLight = new THREE.DirectionalLight(0x4ea8ff, 1.45);
+fillLight.position.set(-18, 12, 24);
+scene.add(fillLight);
 
 const params = new URLSearchParams(window.location.search);
 const seedParam = Number(params.get('seed')) || 4207;
@@ -100,12 +86,12 @@ const shotParam = params.get('shot');
 
 const rng = createSeededRandom(seedParam);
 const library = createMaterialLibrary(renderer);
-const arena = buildSolarForgeArena(library);
-scene.add(arena.group);
+const corridor = buildCorridorWorld(library);
+scene.add(corridor.group);
 
 const vfx = createVfxPipeline(scene, library);
-const input = createInputController(activeCanvas, camera);
-const scoring = createGrazeScoring();
+const input = createInputController(activeCanvas);
+const scoring = createLockOnScoring();
 const waveDirector = createWaveDirector(rng);
 const audio = createAudioSynthesizer();
 
@@ -113,7 +99,7 @@ const sim = createCombatSimulation({
   scene,
   camera,
   library,
-  arena,
+  corridor,
   vfx,
   input,
   scoring,
@@ -158,9 +144,10 @@ window.__gameDebug = () => ({
   wave: sim.state.wave,
   lives: scoring.state.lives,
   credits: scoring.state.credits,
-  corona: Math.round(scoring.state.coronaCharge),
+  mach: sim.state.mach,
+  locks: sim.state.lockedTargets.length,
   enemies: sim.state.enemies.length,
-  bullets: sim.state.enemyBullets.length,
+  missiles: sim.state.playerMissiles.length,
   triangles: renderer ? renderer.info.render.triangles : 0,
   drawCalls: renderer ? renderer.info.render.calls : 0,
   geometries: renderer ? renderer.info.memory.geometries : 0,

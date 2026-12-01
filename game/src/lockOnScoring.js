@@ -1,45 +1,46 @@
-// Risk-reward Graze-to-Overdrive scoring, multiplier chains, 1-UPs, and local top scores.
+// Multi-lock combo scoring, barrel-roll evade bonuses, afterburner fuel, lives, and floating callouts.
 
-import { PLAYER_CONFIG, SCORING_CONFIG } from './gameConfig.js';
+import { FLIGHT_CONFIG, SCORING_CONFIG } from './gameConfig.js';
 
-const STORAGE_KEY = 'corona_breaker_highscores_v1';
+const STORAGE_KEY = 'corona_breaker_flight_scores_v1';
 
 function readStoredScores() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [42500, 24800, 12400];
+    if (!raw) return [58400, 34200, 16500];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed.map((n) => Number(n) || 0).slice(0, 3);
     }
   } catch {
-    // Ignore storage errors under restricted browser contexts
+    // Ignore storage issues under sandboxed contexts
   }
-  return [42500, 24800, 12400];
+  return [58400, 34200, 16500];
 }
 
 function writeStoredScores(list) {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 3)));
   } catch {
-    // Ignore storage errors
+    // Ignore storage issues
   }
 }
 
-export function createGrazeScoring() {
+export function createLockOnScoring() {
   let topScores = readStoredScores();
 
   const state = {
     score: 0,
-    highScore: topScores[0] ?? 42500,
+    highScore: topScores[0] ?? 58400,
     topScores,
     multiplier: 1,
     chainTimer: 0,
     maxChain: 1,
-    grazeCount: 0,
-    coronaCharge: 0,
-    lives: PLAYER_CONFIG.startLives,
-    credits: PLAYER_CONFIG.startCredits,
+    kills: 0,
+    evades: 0,
+    afterburner: 100,
+    lives: FLIGHT_CONFIG.startLives,
+    credits: FLIGHT_CONFIG.startCredits,
     nextOneUp: SCORING_CONFIG.oneUpInterval,
     isNewHigh: false,
     callouts: [],
@@ -50,22 +51,23 @@ export function createGrazeScoring() {
     state.multiplier = 1;
     state.chainTimer = 0;
     state.maxChain = 1;
-    state.grazeCount = 0;
-    state.coronaCharge = 0;
-    state.lives = PLAYER_CONFIG.startLives;
-    if (!keepCredits) state.credits = PLAYER_CONFIG.startCredits;
+    state.kills = 0;
+    state.evades = 0;
+    state.afterburner = 100;
+    state.lives = FLIGHT_CONFIG.startLives;
+    if (!keepCredits) state.credits = FLIGHT_CONFIG.startCredits;
     state.nextOneUp = SCORING_CONFIG.oneUpInterval;
     state.isNewHigh = false;
     state.callouts.length = 0;
   }
 
-  function addCallout(text, x, z, color = '#2cf6ff') {
-    state.callouts.push({ text, x, z, color, life: 0.9, maxLife: 0.9 });
+  function addCallout(text, x, y, z, color = '#2cf6ff') {
+    state.callouts.push({ text, x, y, z, color, life: 0.95, maxLife: 0.95 });
     if (state.callouts.length > 14) state.callouts.shift();
   }
 
-  function awardPoints(basePoints) {
-    const pts = Math.round(basePoints * state.multiplier);
+  function awardPoints(basePoints, boostBonus = false) {
+    const pts = Math.round(basePoints * state.multiplier * (boostBonus ? 1.5 : 1.0));
     state.score += pts;
     if (state.score > state.highScore) {
       state.highScore = state.score;
@@ -73,41 +75,36 @@ export function createGrazeScoring() {
     }
     while (state.score >= state.nextOneUp) {
       state.nextOneUp += SCORING_CONFIG.oneUpInterval;
-      if (state.lives < PLAYER_CONFIG.maxLives) {
+      if (state.lives < FLIGHT_CONFIG.maxLives) {
         state.lives += 1;
-        addCallout('1-UP EXTRA SHIP!', 0, -2, '#7eff3b');
+        addCallout('1-UP EXTRA JET!', 0, 10, -25, '#7eff3b');
       }
     }
     return pts;
   }
 
-  function registerGraze(x, z) {
-    state.grazeCount += 1;
+  function registerKill(basePoints, x, y, z, label = null, byMissile = false, boostActive = false) {
+    state.kills += 1;
     state.chainTimer = SCORING_CONFIG.chainDecaySec;
-    if (state.grazeCount % 3 === 0 && state.multiplier < SCORING_CONFIG.maxMultiplier) {
-      state.multiplier += 1;
+    if (byMissile || state.kills % 2 === 0) {
+      state.multiplier = Math.min(SCORING_CONFIG.maxMultiplier, state.multiplier + 1);
       if (state.multiplier > state.maxChain) state.maxChain = state.multiplier;
     }
-    state.coronaCharge = Math.min(100, state.coronaCharge + SCORING_CONFIG.grazeCoronaGain);
-    const pts = awardPoints(SCORING_CONFIG.grazePoints);
-    if (state.grazeCount % 2 === 1) {
-      addCallout(`GRAZE +${pts}`, x, z - 1.1, '#2cf6ff');
-    }
+    state.afterburner = Math.min(100, state.afterburner + (byMissile ? 10 : 6));
+    const pts = awardPoints(basePoints + (byMissile ? SCORING_CONFIG.missileBonus : 0), boostActive);
+    addCallout(label ? `${label} +${pts.toLocaleString('en-US')}` : `+${pts}`, x, y + 1.2, z, byMissile ? '#ffd24c' : '#2cf6ff');
     return pts;
   }
 
-  function registerKill(basePoints, x, z, label = null) {
+  function registerEvade(x, y, z) {
+    state.evades += 1;
     state.chainTimer = SCORING_CONFIG.chainDecaySec;
-    state.coronaCharge = Math.min(100, state.coronaCharge + SCORING_CONFIG.killCoronaGain);
-    const pts = awardPoints(basePoints);
-    addCallout(label ? `${label} +${pts.toLocaleString('en-US')}` : `+${pts}`, x, z - 1.2, '#ffd24c');
+    state.multiplier = Math.min(SCORING_CONFIG.maxMultiplier, state.multiplier + 1);
+    if (state.multiplier > state.maxChain) state.maxChain = state.multiplier;
+    state.afterburner = Math.min(100, state.afterburner + 16);
+    const pts = awardPoints(SCORING_CONFIG.evadeBonus);
+    addCallout(`BARREL EVADE +${pts}`, x, y + 1.5, z, '#3dff9c');
     return pts;
-  }
-
-  function registerShard(x, z) {
-    state.chainTimer = Math.max(state.chainTimer, SCORING_CONFIG.chainDecaySec * 0.6);
-    state.coronaCharge = Math.min(100, state.coronaCharge + SCORING_CONFIG.shardCoronaGain);
-    return awardPoints(SCORING_CONFIG.shardPoints);
   }
 
   function recordFinalScore() {
@@ -137,9 +134,8 @@ export function createGrazeScoring() {
     reset,
     addCallout,
     awardPoints,
-    registerGraze,
     registerKill,
-    registerShard,
+    registerEvade,
     recordFinalScore,
     update,
   };

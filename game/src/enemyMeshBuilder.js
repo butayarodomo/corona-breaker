@@ -1,258 +1,171 @@
-// 4 distinct high-poly enemy chassis builders (Dart, Bastion, Lancer, Weaver) with shared geometries.
+// 4 distinct high-poly enemy aircraft builders (Viper, Gunship, Sniper, Bomber) for aerial dogfights.
 
 import * as THREE from 'three';
 
-function createSharedGeometries() {
-  // Dart: forward-swept needle blade wing
-  const dartShape = new THREE.Shape();
-  dartShape.moveTo(0, -1.25);
-  dartShape.lineTo(0.95, 0.65);
-  dartShape.lineTo(0.32, 0.35);
-  dartShape.lineTo(0, 0.85);
-  dartShape.lineTo(-0.32, 0.35);
-  dartShape.lineTo(-0.95, 0.65);
-  dartShape.closePath();
-  const dartHullGeo = new THREE.ExtrudeGeometry(dartShape, {
-    depth: 0.22,
+function createSharedAircraftGeometries() {
+  // Viper: aggressive crimson forward-swept interceptor
+  const viperShape = new THREE.Shape();
+  viperShape.moveTo(0, -1.6);
+  viperShape.lineTo(1.45, 0.65);
+  viperShape.lineTo(0.48, 0.42);
+  viperShape.lineTo(0, 1.05);
+  viperShape.lineTo(-0.48, 0.42);
+  viperShape.lineTo(-1.45, 0.65);
+  viperShape.closePath();
+  const viperGeo = new THREE.ExtrudeGeometry(viperShape, {
+    depth: 0.24,
     bevelEnabled: true,
-    bevelThickness: 0.08,
+    bevelThickness: 0.09,
     bevelSize: 0.08,
     bevelSegments: 4,
   });
-  dartHullGeo.rotateX(Math.PI / 2);
-  dartHullGeo.translate(0, 0.14, 0);
+  viperGeo.rotateX(Math.PI / 2);
 
-  // Bastion: heavy lathe reactor drum + 3 rotating blast shields
-  const drumPts = [
-    new THREE.Vector2(0.01, -0.45),
-    new THREE.Vector2(0.88, -0.45),
-    new THREE.Vector2(1.06, -0.15),
-    new THREE.Vector2(1.06, 0.25),
-    new THREE.Vector2(0.75, 0.52),
-    new THREE.Vector2(0.01, 0.55),
-  ];
-  const bastionDrumGeo = new THREE.LatheGeometry(drumPts, 28);
-  const shieldArcShape = new THREE.Shape();
-  shieldArcShape.absarc(0, 0, 1.48, -0.48, 0.48, false);
-  shieldArcShape.absarc(0, 0, 1.15, 0.48, -0.48, true);
-  shieldArcShape.closePath();
-  const bastionShieldGeo = new THREE.ExtrudeGeometry(shieldArcShape, {
-    depth: 0.55,
+  // Gunship: heavy twin-boom amber assault craft
+  const gunCoreGeo = new THREE.CylinderGeometry(0.65, 0.85, 2.2, 20);
+  gunCoreGeo.rotateX(Math.PI / 2);
+  const gunWingGeo = new THREE.BoxGeometry(3.8, 0.22, 1.05);
+  const gunPodGeo = new THREE.CylinderGeometry(0.32, 0.36, 2.4, 16);
+  gunPodGeo.rotateX(Math.PI / 2);
+
+  // Sniper: emerald twin-prong supersonic rail-interceptor
+  const sniperBodyGeo = new THREE.ConeGeometry(0.62, 2.9, 18);
+  sniperBodyGeo.rotateX(-Math.PI / 2);
+  const sniperProngGeo = new THREE.BoxGeometry(0.22, 0.26, 2.6);
+  const sniperRingGeo = new THREE.TorusGeometry(0.46, 0.07, 10, 24);
+
+  // Bomber: violet stealth flying wing with dorsal radar ring
+  const bomberShape = new THREE.Shape();
+  bomberShape.moveTo(0, -1.35);
+  bomberShape.lineTo(2.55, 0.45);
+  bomberShape.lineTo(2.25, 1.15);
+  bomberShape.lineTo(0.85, 0.72);
+  bomberShape.lineTo(0, 1.2);
+  bomberShape.lineTo(-0.85, 0.72);
+  bomberShape.lineTo(-2.25, 1.15);
+  bomberShape.lineTo(-2.55, 0.45);
+  bomberShape.closePath();
+  const bomberGeo = new THREE.ExtrudeGeometry(bomberShape, {
+    depth: 0.28,
     bevelEnabled: true,
-    bevelThickness: 0.07,
-    bevelSize: 0.06,
-    bevelSegments: 3,
-    curveSegments: 16,
-  });
-  bastionShieldGeo.rotateX(Math.PI / 2);
-  bastionShieldGeo.translate(0, 0.28, 0);
-
-  // Lancer: elongated railgun chassis
-  const lancerBodyGeo = new THREE.CylinderGeometry(0.45, 0.62, 1.35, 20);
-  lancerBodyGeo.rotateX(Math.PI / 2);
-  const lancerProngGeo = new THREE.BoxGeometry(0.18, 0.24, 1.9);
-  const lancerCoilGeo = new THREE.TorusGeometry(0.32, 0.06, 10, 24);
-
-  // Weaver: 4-petal curved lotus ring
-  const weaverRingGeo = new THREE.TorusGeometry(1.12, 0.11, 12, 36);
-  weaverRingGeo.rotateX(Math.PI / 2);
-  const petalShape = new THREE.Shape();
-  petalShape.moveTo(0, 0);
-  petalShape.quadraticCurveTo(0.48, 0.55, 0, 1.18);
-  petalShape.quadraticCurveTo(-0.48, 0.55, 0, 0);
-  const weaverPetalGeo = new THREE.ExtrudeGeometry(petalShape, {
-    depth: 0.12,
-    bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.04,
+    bevelThickness: 0.09,
+    bevelSize: 0.08,
     bevelSegments: 3,
   });
-  weaverPetalGeo.rotateX(Math.PI / 2);
+  bomberGeo.rotateX(Math.PI / 2);
 
-  const coreSphereGeo = new THREE.OctahedronGeometry(0.42, 1);
-  const shadowGeo = new THREE.CircleGeometry(1.15, 24);
-  shadowGeo.rotateX(-Math.PI / 2);
+  const thrusterGeo = new THREE.SphereGeometry(0.36, 14, 12);
+  const radarGeo = new THREE.TorusGeometry(0.75, 0.09, 10, 28);
+  radarGeo.rotateX(Math.PI / 2);
 
   return {
-    dartHullGeo,
-    bastionDrumGeo,
-    bastionShieldGeo,
-    lancerBodyGeo,
-    lancerProngGeo,
-    lancerCoilGeo,
-    weaverRingGeo,
-    weaverPetalGeo,
-    coreSphereGeo,
-    shadowGeo,
+    viperGeo,
+    gunCoreGeo,
+    gunWingGeo,
+    gunPodGeo,
+    sniperBodyGeo,
+    sniperProngGeo,
+    sniperRingGeo,
+    bomberGeo,
+    thrusterGeo,
+    radarGeo,
   };
 }
 
 export function createEnemyMeshFactory(library) {
   const { mats } = library;
-  const geo = createSharedGeometries();
+  const geo = createSharedAircraftGeometries();
 
-  function buildDart() {
+  function buildViper() {
     const root = new THREE.Group();
-    const body = new THREE.Group();
-    body.position.y = 0.85;
-    root.add(body);
-
-    const hull = new THREE.Mesh(geo.dartHullGeo, mats.enemyShellCoral);
-    hull.castShadow = true;
-    body.add(hull);
-
-    const core = new THREE.Mesh(geo.coreSphereGeo, mats.coreCoral);
-    core.scale.set(0.65, 0.55, 0.85);
-    core.position.set(0, 0.18, -0.15);
-    body.add(core);
-
-    const shadow = new THREE.Mesh(geo.shadowGeo, mats.contactShadow);
-    shadow.position.y = 0.03;
-    shadow.scale.setScalar(0.85);
-    root.add(shadow);
-
+    const hull = new THREE.Mesh(geo.viperGeo, mats.enemyShellCoral);
+    root.add(hull);
+    const engine = new THREE.Mesh(geo.thrusterGeo, mats.coreCoral);
+    engine.position.set(0, 0.08, 0.95);
+    root.add(engine);
+    root.scale.setScalar(1.22);
     return {
       root,
-      animate(elapsed, enemy) {
-        body.position.y = 0.85 + Math.sin(elapsed * 5 + enemy.phase) * 0.1;
-        body.rotation.z = Math.sin(elapsed * 4 + enemy.phase) * 0.18;
+      animate(elapsed, e) {
+        hull.rotation.z = Math.sin(elapsed * 3.5 + e.phase) * 0.35;
       },
     };
   }
 
-  function buildBastion() {
+  function buildGunship() {
     const root = new THREE.Group();
-    const body = new THREE.Group();
-    body.position.y = 0.95;
-    root.add(body);
-
-    const drum = new THREE.Mesh(geo.bastionDrumGeo, mats.obsidianMetal);
-    drum.castShadow = true;
-    body.add(drum);
-
-    const core = new THREE.Mesh(geo.coreSphereGeo, mats.coreAmber);
-    core.position.y = 0.55;
-    core.scale.setScalar(1.25);
-    body.add(core);
-
-    const shieldRing = new THREE.Group();
-    for (let i = 0; i < 3; i += 1) {
-      const shield = new THREE.Mesh(geo.bastionShieldGeo, mats.enemyShellAmber);
-      shield.rotation.y = (i / 3) * Math.PI * 2;
-      shield.castShadow = true;
-      shieldRing.add(shield);
-    }
-    body.add(shieldRing);
-
-    const shadow = new THREE.Mesh(geo.shadowGeo, mats.contactShadow);
-    shadow.position.y = 0.03;
-    shadow.scale.setScalar(1.32);
-    root.add(shadow);
-
-    return {
-      root,
-      animate(elapsed, enemy) {
-        shieldRing.rotation.y = elapsed * 1.45 + enemy.phase;
-        core.rotation.y = -elapsed * 2.2;
-        body.position.y = 0.95 + Math.sin(elapsed * 2.8 + enemy.phase) * 0.08;
-      },
-    };
-  }
-
-  function buildLancer() {
-    const root = new THREE.Group();
-    const body = new THREE.Group();
-    body.position.y = 0.92;
-    root.add(body);
-
-    const fuselage = new THREE.Mesh(geo.lancerBodyGeo, mats.enemyShellLime);
-    fuselage.position.z = 0.25;
-    fuselage.castShadow = true;
-    body.add(fuselage);
-
+    const core = new THREE.Mesh(geo.gunCoreGeo, mats.obsidianMetal);
+    const wing = new THREE.Mesh(geo.gunWingGeo, mats.enemyShellAmber);
+    root.add(core, wing);
     for (const side of [-1, 1]) {
-      const prong = new THREE.Mesh(geo.lancerProngGeo, mats.obsidianMetal);
-      prong.position.set(side * 0.44, 0.02, -0.55);
-      prong.castShadow = true;
-      body.add(prong);
+      const pod = new THREE.Mesh(geo.gunPodGeo, mats.enemyShellAmber);
+      pod.position.set(side * 1.55, 0, 0.2);
+      const glow = new THREE.Mesh(geo.thrusterGeo, mats.coreAmber);
+      glow.position.set(side * 1.55, 0, 1.35);
+      root.add(pod, glow);
     }
-
-    const coils = [];
-    for (let i = 0; i < 3; i += 1) {
-      const coil = new THREE.Mesh(geo.lancerCoilGeo, mats.coreLime);
-      coil.position.set(0, 0.02, -0.2 - i * 0.45);
-      body.add(coil);
-      coils.push(coil);
-    }
-
-    const shadow = new THREE.Mesh(geo.shadowGeo, mats.contactShadow);
-    shadow.position.y = 0.03;
-    shadow.scale.set(0.95, 1, 1.35);
-    root.add(shadow);
-
+    const dorsal = new THREE.Mesh(geo.thrusterGeo, mats.coreAmber);
+    dorsal.position.set(0, 0.65, 0);
+    root.add(dorsal);
+    root.scale.setScalar(1.18);
     return {
       root,
-      animate(elapsed, enemy) {
-        const charge = enemy.chargeProgress ?? 0;
-        for (let i = 0; i < coils.length; i += 1) {
-          const s = 1 + charge * 0.45 + Math.sin(elapsed * 8 + i) * 0.06;
-          coils[i].scale.setScalar(s);
-        }
-        body.position.y = 0.92 + Math.sin(elapsed * 3.4 + enemy.phase) * 0.07;
+      animate(elapsed, e) {
+        root.rotation.z = Math.sin(elapsed * 2.0 + e.phase) * 0.22;
       },
     };
   }
 
-  function buildWeaver() {
+  function buildSniper() {
     const root = new THREE.Group();
-    const body = new THREE.Group();
-    body.position.y = 1.05;
+    const body = new THREE.Mesh(geo.sniperBodyGeo, mats.enemyShellLime);
     root.add(body);
-
-    const ring = new THREE.Mesh(geo.weaverRingGeo, mats.gildedBronze);
-    ring.castShadow = true;
-    body.add(ring);
-
-    const petalCrown = new THREE.Group();
-    for (let i = 0; i < 4; i += 1) {
-      const petal = new THREE.Mesh(geo.weaverPetalGeo, mats.enemyShellViolet);
-      petal.rotation.y = (i / 4) * Math.PI * 2;
-      petal.castShadow = true;
-      petalCrown.add(petal);
+    for (const side of [-1, 1]) {
+      const prong = new THREE.Mesh(geo.sniperProngGeo, mats.obsidianMetal);
+      prong.position.set(side * 0.56, 0, -0.55);
+      root.add(prong);
     }
-    body.add(petalCrown);
-
-    const core = new THREE.Mesh(geo.coreSphereGeo, mats.coreViolet);
-    core.scale.setScalar(1.3);
-    body.add(core);
-
-    const shadow = new THREE.Mesh(geo.shadowGeo, mats.contactShadow);
-    shadow.position.y = 0.03;
-    shadow.scale.setScalar(1.2);
-    root.add(shadow);
-
+    const coil = new THREE.Mesh(geo.sniperRingGeo, mats.coreLime);
+    coil.position.set(0, 0, -0.4);
+    root.add(coil);
+    root.scale.setScalar(1.25);
     return {
       root,
-      animate(elapsed, enemy) {
-        petalCrown.rotation.y = elapsed * 2.1 + enemy.phase;
-        core.rotation.x = elapsed * 1.7;
-        core.rotation.y = -elapsed * 2.4;
-        body.position.y = 1.05 + Math.sin(elapsed * 3.8 + enemy.phase) * 0.12;
+      animate(elapsed, e) {
+        coil.scale.setScalar(1 + (e.chargeProgress ?? 0) * 0.45);
+      },
+    };
+  }
+
+  function buildBomber() {
+    const root = new THREE.Group();
+    const wing = new THREE.Mesh(geo.bomberGeo, mats.enemyShellViolet);
+    const radar = new THREE.Mesh(geo.radarGeo, mats.gildedBronze);
+    radar.position.set(0, 0.48, 0.1);
+    const core = new THREE.Mesh(geo.thrusterGeo, mats.coreViolet);
+    core.position.set(0, 0.2, 0.85);
+    core.scale.setScalar(1.3);
+    root.add(wing, radar, core);
+    root.scale.setScalar(1.18);
+    return {
+      root,
+      animate(elapsed, e) {
+        radar.rotation.z = elapsed * 2.5 + e.phase;
       },
     };
   }
 
   function create(type) {
     switch (type) {
-      case 'bastion':
-        return buildBastion();
-      case 'lancer':
-        return buildLancer();
-      case 'weaver':
-        return buildWeaver();
-      case 'dart':
+      case 'gunship':
+        return buildGunship();
+      case 'sniper':
+        return buildSniper();
+      case 'bomber':
+        return buildBomber();
+      case 'viper':
       default:
-        return buildDart();
+        return buildViper();
     }
   }
 

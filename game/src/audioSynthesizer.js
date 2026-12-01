@@ -1,10 +1,10 @@
-// Pure Web Audio API procedural arcade synthesizer (zero external audio files).
+// Pure Web Audio API supersonic jet synthesizer: Vulcan, radar lock tone, missile whoosh, and alarms.
 
 export function createAudioSynthesizer() {
   let ctx = null;
   let masterGain = null;
   let muted = false;
-  let lastGrazeTime = 0;
+  let lastLockMs = 0;
 
   function ensureUnlocked() {
     if (muted) return false;
@@ -17,9 +17,7 @@ export function createAudioSynthesizer() {
         masterGain.gain.value = 0.24;
         masterGain.connect(ctx.destination);
       }
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       return true;
     } catch {
       return false;
@@ -38,7 +36,7 @@ export function createAudioSynthesizer() {
     return setMuted(!muted);
   }
 
-  function playTone(freqStart, freqEnd, duration, type = 'triangle', vol = 0.25) {
+  function playTone(freqStart, freqEnd, duration, type = 'triangle', vol = 0.22) {
     if (!ensureUnlocked() || !ctx || !masterGain) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -54,39 +52,38 @@ export function createAudioSynthesizer() {
     osc.stop(now + duration + 0.01);
   }
 
-  function playLaser() {
-    playTone(760, 260, 0.055, 'sawtooth', 0.09);
+  function playVulcan() {
+    playTone(540, 140, 0.048, 'sawtooth', 0.08);
   }
 
-  function playGraze(multiplier) {
+  function playLockBeep(lockCount) {
     const nowMs = performance.now();
-    if (nowMs - lastGrazeTime < 45) return;
-    lastGrazeTime = nowMs;
-    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
-    const base = pentatonic[Math.min(pentatonic.length - 1, Math.floor(multiplier / 2))];
-    playTone(base, base * 1.25, 0.075, 'sine', 0.16);
+    if (nowMs - lastLockMs < 65) return;
+    lastLockMs = nowMs;
+    const freq = 880 + Math.min(6, lockCount) * 140;
+    playTone(freq, freq * 1.04, 0.075, 'square', 0.12);
   }
 
-  function playDash() {
-    playTone(320, 920, 0.12, 'triangle', 0.2);
+  function playMissileSalvo() {
+    playTone(260, 1180, 0.22, 'sawtooth', 0.22);
+    playTone(620, 180, 0.28, 'triangle', 0.18);
   }
 
-  function playEnemyDestroy(heavy = false) {
-    playTone(heavy ? 180 : 280, 48, heavy ? 0.34 : 0.18, 'sawtooth', heavy ? 0.32 : 0.2);
+  function playBarrelRoll() {
+    playTone(280, 840, 0.16, 'triangle', 0.18);
   }
 
-  function playCoronaBurst() {
-    playTone(120, 42, 0.55, 'sawtooth', 0.36);
-    playTone(520, 1480, 0.42, 'triangle', 0.25);
+  function playJetDestroy(heavy = false) {
+    playTone(heavy ? 160 : 240, 42, heavy ? 0.42 : 0.24, 'sawtooth', heavy ? 0.34 : 0.22);
   }
 
   function playPlayerHit() {
-    playTone(210, 52, 0.38, 'square', 0.35);
+    playTone(190, 46, 0.42, 'square', 0.36);
   }
 
   function playWaveClear() {
-    playTone(440, 660, 0.16, 'triangle', 0.2);
-    setTimeout(() => playTone(660, 880, 0.22, 'triangle', 0.22), 90);
+    playTone(523, 784, 0.16, 'triangle', 0.2);
+    setTimeout(() => playTone(784, 1046, 0.24, 'triangle', 0.22), 90);
   }
 
   function isMuted() {
@@ -98,11 +95,11 @@ export function createAudioSynthesizer() {
     setMuted,
     toggleMute,
     isMuted,
-    playLaser,
-    playGraze,
-    playDash,
-    playEnemyDestroy,
-    playCoronaBurst,
+    playVulcan,
+    playLockBeep,
+    playMissileSalvo,
+    playBarrelRoll,
+    playJetDestroy,
     playPlayerHit,
     playWaveClear,
   };

@@ -1,16 +1,16 @@
-// Core combat loop, hitstop, trauma camera shake, enemy/boss AI, and graze-to-overdrive simulation.
+// Supersonic behind-the-jet 3D combat loop: auto-sweep multi-lock, homing missiles, barrel roll, and chase cam.
 
 import * as THREE from 'three';
-import { ARENA_CONFIG, PALETTE, PLAYER_CONFIG, SCORING_CONFIG } from './gameConfig.js';
-import { buildPlayerCraft } from './craftMeshBuilder.js';
+import { FLIGHT_CONFIG, PALETTE, SCORING_CONFIG } from './gameConfig.js';
+import { buildValkyrieJet } from './jetMeshBuilder.js';
 import { createEnemyMeshFactory } from './enemyMeshBuilder.js';
-import { buildDreadnoughtBoss } from './bossMeshBuilder.js';
+import { buildSkyCarrierBoss } from './bossMeshBuilder.js';
 
 export function createCombatSimulation({
   scene,
   camera,
   library,
-  arena,
+  corridor,
   vfx,
   input,
   scoring,
@@ -18,11 +18,11 @@ export function createCombatSimulation({
   audio,
   rng,
 }) {
-  const playerMesh = buildPlayerCraft(library);
+  const playerMesh = buildValkyrieJet(library);
   scene.add(playerMesh.root);
 
   const enemyFactory = createEnemyMeshFactory(library);
-  const bossVisual = buildDreadnoughtBoss(library);
+  const bossVisual = buildSkyCarrierBoss(library);
   bossVisual.root.visible = false;
   scene.add(bossVisual.root);
 
@@ -31,45 +31,53 @@ export function createCombatSimulation({
 
   const player = {
     x: 0,
-    z: 10,
+    y: 6.5,
+    z: FLIGHT_CONFIG.playerZ,
     vx: 0,
-    vz: 0,
-    angle: 0,
-    fireTimer: 0,
-    dashTimer: 0,
-    dashCooldown: 0,
-    dashDirX: 0,
-    dashDirZ: -1,
-    invulnTimer: 0,
-    grazeFlash: 0,
+    vy: 0,
     bankTilt: 0,
     pitchTilt: 0,
+    rollTimer: 0,
+    rollCooldown: 0,
+    rollAngle: 0,
+    invulnTimer: 0,
+    fireTimer: 0,
+    boosting: false,
   };
 
   const state = {
     mode: 'title', // 'title' | 'playing' | 'paused' | 'gameover'
     wave: 1,
-    waveTitle: 'SOLAR IGNITION',
-    waveSubtitle: 'GRAZE ENEMY FIRE TO CHARGE CORONA BURST',
+    waveTitle: 'SUNLIT ARCHIPELAGO',
+    waveSubtitle: '',
     waveTimer: 0,
     waveBannerTimer: 0,
+    forwardSpeed: FLIGHT_CONFIG.baseSpeed,
+    mach: 1.6,
     spawnedGroups: new Set(),
     enemies: [],
     playerBolts: [],
+    playerMissiles: [],
     enemyBullets: [],
-    shards: [],
+    enemyMissiles: [],
     beams: [],
+    lockedTargets: [], // [{ kind:'enemy'|'turret'|'boss', id, turretIdx, x, y, z, ndcX, ndcY }]
     boss: null,
-    deathReason: 'HULL BREACHED — WAVE 01',
+    missileWarning: false,
+    aimNdcX: 0,
+    aimNdcY: 0.08,
+    aimWorld: new THREE.Vector3(0, 6.5, -110),
+    deathReason: 'SHOT DOWN — WAVE 01',
     elapsed: 0,
     hitstopTimer: 0,
     timeScale: 1,
     trauma: 0,
     fovPunch: 0,
-    aimPos: new THREE.Vector3(0, 0.85, -6),
   };
 
+  const projVec = new THREE.Vector3();
   const camTarget = new THREE.Vector3();
+  const camLookTarget = new THREE.Vector3();
   let nextId = 1;
 
   function addTrauma(amount) {
@@ -78,49 +86,50 @@ export function createCombatSimulation({
 
   function triggerHitstop(ms) {
     state.hitstopTimer = Math.max(state.hitstopTimer, ms / 1000);
-    state.timeScale = 0.05;
+    state.timeScale = 0.06;
   }
 
   function clearEntities() {
     for (const e of state.enemies) worldGroup.remove(e.visual.root);
     state.enemies.length = 0;
     state.playerBolts.length = 0;
+    state.playerMissiles.length = 0;
     state.enemyBullets.length = 0;
-    state.shards.length = 0;
+    state.enemyMissiles.length = 0;
     state.beams.length = 0;
+    state.lockedTargets.length = 0;
     state.boss = null;
     bossVisual.root.visible = false;
     vfx.reset();
   }
 
-  function spawnEnemy(type, x, z) {
+  function spawnEnemy(type, x, y, z) {
     const visual = enemyFactory.create(type);
-    visual.root.position.set(x, 0, z);
+    visual.root.position.set(x, y, z);
     worldGroup.add(visual.root);
 
     const waveScale = 1 + (state.wave - 1) * 0.16;
     const specs = {
-      dart: { hp: 28 * waveScale, radius: 1.05, speed: 9.2, fireCd: 1.4, score: 350 },
-      bastion: { hp: 95 * waveScale, radius: 1.5, speed: 3.4, fireCd: 1.65, score: 900 },
-      lancer: { hp: 62 * waveScale, radius: 1.15, speed: 4.5, fireCd: 3.1, score: 750 },
-      weaver: { hp: 80 * waveScale, radius: 1.35, speed: 5.0, fireCd: 1.3, score: 1100 },
+      viper: { hp: 28 * waveScale, radius: 1.9, speedZ: 34, fireCd: 1.5, score: 450 },
+      gunship: { hp: 82 * waveScale, radius: 2.6, speedZ: 22, fireCd: 1.75, score: 900 },
+      sniper: { hp: 58 * waveScale, radius: 2.1, speedZ: 26, fireCd: 3.1, score: 800 },
+      bomber: { hp: 96 * waveScale, radius: 2.9, speedZ: 18, fireCd: 2.2, score: 1150 },
     };
-    const spec = specs[type] ?? specs.dart;
+    const spec = specs[type] ?? specs.viper;
     state.enemies.push({
       id: nextId++,
       type,
       x,
+      y,
       z,
-      vx: 0,
-      vz: 0,
-      angle: Math.atan2(player.x - x, player.z - z),
+      anchorX: x,
+      anchorY: y,
       hp: spec.hp,
       maxHp: spec.hp,
       radius: spec.radius,
-      speed: spec.speed,
-      fireTimer: 0.6 + rng.range(0.2, spec.fireCd),
+      speedZ: spec.speedZ,
+      fireTimer: 0.7 + rng.range(0.1, spec.fireCd),
       fireInterval: spec.fireCd,
-      chargeTimer: 0,
       chargeProgress: 0,
       phase: rng.range(0, Math.PI * 2),
       scoreValue: spec.score,
@@ -130,29 +139,28 @@ export function createCombatSimulation({
 
   function spawnBoss(bossCfg) {
     bossVisual.root.visible = true;
-    bossVisual.root.position.set(0, 0, -9.5);
+    bossVisual.root.position.set(0, 9.8, -46);
     state.boss = {
       name: bossCfg.name,
       x: 0,
-      z: -9.5,
-      vx: 3.2,
-      vz: 0,
+      y: 9.8,
+      z: -46,
       hp: bossCfg.hp,
       maxHp: bossCfg.hp,
-      radius: 4.1,
+      radius: 9.5,
       hitFlash: 0,
-      spiralTimer: 0.4,
-      lanceTimer: 3.6,
-      lanceState: 'idle', // 'idle' | 'telegraph' | 'firing'
-      lanceAngle: 0,
+      flakTimer: 0.9,
+      missileTimer: 2.6,
+      lanceTimer: 4.2,
+      lanceTx: null,
+      lanceTy: null,
       exposed: false,
       turrets: bossVisual.turrets.map((t, i) => ({
         index: i,
         alive: true,
         hp: bossCfg.turretHp,
         maxHp: bossCfg.turretHp,
-        fireTimer: 0.8 + i * 0.35,
-        aimAngle: 0,
+        fireTimer: 0.7 + i * 0.35,
       })),
     };
   }
@@ -173,17 +181,22 @@ export function createCombatSimulation({
     rng.setSeed(4207);
     scoring.reset(false);
     player.x = 0;
-    player.z = 10.5;
+    player.y = 6.2;
     player.vx = 0;
-    player.vz = 0;
-    player.angle = 0;
-    player.fireTimer = 0;
-    player.dashTimer = 0;
-    player.dashCooldown = 0;
-    player.invulnTimer = 1.0;
-    player.grazeFlash = 0;
+    player.vy = 0;
     player.bankTilt = 0;
     player.pitchTilt = 0;
+    player.rollTimer = 0;
+    player.rollCooldown = 0;
+    player.rollAngle = 0;
+    player.invulnTimer = startPlaying ? 0.9 : 0;
+    player.fireTimer = 0;
+    player.boosting = false;
+    state.forwardSpeed = FLIGHT_CONFIG.baseSpeed;
+    state.mach = 1.6;
+    state.aimNdcX = 0;
+    state.aimNdcY = 0.08;
+    state.missileWarning = false;
     state.deathReason = '';
     state.hitstopTimer = 0;
     state.timeScale = 1;
@@ -192,144 +205,73 @@ export function createCombatSimulation({
     state.mode = startPlaying ? 'playing' : 'title';
     startWave(1);
     if (!startPlaying) {
-      // Attract mode patrol formation
-      spawnEnemy('bastion', -8, -8);
-      spawnEnemy('bastion', 8, -8);
-      spawnEnemy('dart', 0, -13);
-      spawnEnemy('weaver', -12, -2);
+      // Iconic Title attract formation ahead of Valkyrie-7
+      spawnEnemy('viper', -6.5, 9.2, -48);
+      spawnEnemy('viper', 6.5, 8.8, -54);
+      spawnEnemy('gunship', -1.5, 11.2, -74);
+      spawnEnemy('bomber', 9.0, 10.6, -86);
     }
   }
 
-  function spawnEnemyBullet(x, z, vx, vz, radius, color, sourceLabel) {
-    if (state.enemyBullets.length >= 300) return;
-    state.enemyBullets.push({
-      x,
-      z,
-      vx,
-      vz,
-      radius,
-      color,
-      grazed: false,
-      sourceLabel,
-      life: 7.5,
-    });
-  }
-
-  function spawnShards(x, z, count) {
-    for (let i = 0; i < count; i += 1) {
-      if (state.shards.length >= 210) break;
-      const a = rng.range(0, Math.PI * 2);
-      const spd = rng.range(3.5, 9.5);
-      state.shards.push({
-        x,
-        z,
-        vx: Math.cos(a) * spd,
-        vz: Math.sin(a) * spd,
-        life: 9.0,
-        scale: 1.0,
-      });
-    }
-  }
-
-  function triggerCoronaBurst() {
-    if (scoring.state.coronaCharge < 100) return false;
-    scoring.state.coronaCharge = 0;
-    player.invulnTimer = Math.max(player.invulnTimer, 1.35);
-    triggerHitstop(75);
-    addTrauma(0.68);
-    state.fovPunch = 5.5;
-    audio.playCoronaBurst();
-    vfx.triggerCoronaShockwave(player.x, player.z, 25);
-
-    // Convert every enemy bullet in arena into golden score shards!
-    const converted = state.enemyBullets.length;
-    for (const b of state.enemyBullets) {
-      state.shards.push({
-        x: b.x,
-        z: b.z,
-        vx: (player.x - b.x) * 0.4,
-        vz: (player.z - b.z) * 0.4,
-        life: 9.0,
-        scale: 1.15,
-      });
-      vfx.spawnParticles(b.x, 0.85, b.z, 3, PALETTE.shardGold, 3, 9, 0.9, 0.32, rng);
-    }
-    state.enemyBullets.length = 0;
-
-    if (converted > 0) {
-      const bonus = scoring.awardPoints(converted * 180);
-      scoring.addCallout(`CORONA CONVERT ×${converted} +${bonus.toLocaleString('en-US')}`, player.x, player.z - 2.2, '#ffd24c');
-    } else {
-      scoring.addCallout('CORONA OVERDRIVE!', player.x, player.z - 2.2, '#ffd24c');
-    }
-
-    // Heavy shockwave damage to enemies and boss
-    for (let i = state.enemies.length - 1; i >= 0; i -= 1) {
-      const e = state.enemies[i];
-      e.hp -= 140;
-      vfx.spawnParticles(e.x, 0.9, e.z, 8, PALETTE.heroCyan, 5, 14, 1.1, 0.4, rng);
-      if (e.hp <= 0) destroyEnemy(i);
-    }
-    if (state.boss) {
-      damageBoss(220);
-    }
-    return true;
-  }
-
-  function destroyEnemy(idx) {
+  function destroyEnemy(idx, byMissile = false) {
     const e = state.enemies[idx];
+    if (!e) return;
     worldGroup.remove(e.visual.root);
     state.enemies.splice(idx, 1);
     const colorMap = {
-      dart: PALETTE.enemyCoral,
-      bastion: PALETTE.enemyAmber,
-      lancer: PALETTE.enemyLime,
-      weaver: PALETTE.enemyViolet,
+      viper: PALETTE.enemyCoral,
+      gunship: PALETTE.enemyAmber,
+      sniper: PALETTE.enemyLime,
+      bomber: PALETTE.enemyViolet,
     };
-    vfx.spawnParticles(e.x, 0.95, e.z, 22, colorMap[e.type] ?? PALETTE.enemyCoral, 5, 16, 1.35, 0.55, rng);
-    vfx.spawnParticles(e.x, 0.95, e.z, 10, PALETTE.shardGold, 3, 10, 1.0, 0.45, rng);
-    spawnShards(e.x, e.z, e.type === 'dart' ? 3 : 6);
-    scoring.registerKill(e.scoreValue, e.x, e.z);
-    addTrauma(0.24);
-    audio.playEnemyDestroy(e.type !== 'dart');
+    vfx.spawnExplosion(e.x, e.y, e.z, 26, colorMap[e.type] ?? PALETTE.enemyCoral, 8, 28, 1.4, 0.7, rng);
+    vfx.spawnExplosion(e.x, e.y, e.z, 14, PALETTE.shardGold, 5, 18, 1.2, 0.55, rng);
+    scoring.registerKill(e.scoreValue, e.x, e.y, e.z, byMissile ? 'MISSILE KILL' : null, byMissile, player.boosting);
+    addTrauma(byMissile ? 0.34 : 0.22);
+    audio.playJetDestroy(e.type !== 'viper');
   }
 
-  function damageBoss(amount) {
+  function damageBoss(amount, byMissile = false) {
     const boss = state.boss;
     if (!boss) return;
     boss.hp -= amount;
     boss.hitFlash = 1.0;
     if (boss.hp <= 0) {
-      vfx.spawnParticles(boss.x, 1.8, boss.z, 65, PALETTE.bossGold, 6, 22, 1.8, 0.9, rng);
-      vfx.spawnParticles(boss.x, 1.8, boss.z, 40, PALETTE.enemyCoral, 4, 18, 1.5, 0.75, rng);
-      spawnShards(boss.x, boss.z, 28);
-      scoring.registerKill(12000, boss.x, boss.z, 'DREADNOUGHT DESTROYED');
+      vfx.spawnExplosion(boss.x, boss.y, boss.z, 65, PALETTE.bossGold, 10, 38, 2.1, 1.0, rng);
+      vfx.spawnExplosion(boss.x, boss.y, boss.z, 40, PALETTE.enemyCoral, 8, 28, 1.7, 0.85, rng);
+      scoring.registerKill(14000, boss.x, boss.y, boss.z, 'SKY-CARRIER DESTROYED', byMissile, player.boosting);
       triggerHitstop(110);
       addTrauma(0.95);
-      audio.playCoronaBurst();
+      audio.playJetDestroy(true);
       state.boss = null;
       bossVisual.root.visible = false;
     }
   }
 
   function damagePlayer(reason) {
-    if (player.invulnTimer > 0 || player.dashTimer > 0 || state.mode !== 'playing') return;
+    if (player.invulnTimer > 0 || player.rollTimer > 0 || state.mode !== 'playing') return;
     playerMesh.triggerHitFlash();
     triggerHitstop(85);
     addTrauma(0.75);
     audio.playPlayerHit();
-    vfx.spawnParticles(player.x, 0.9, player.z, 28, PALETTE.enemyCoral, 5, 18, 1.4, 0.6, rng);
+    vfx.spawnExplosion(player.x, player.y, player.z - 0.5, 26, PALETTE.enemyCoral, 8, 24, 1.35, 0.6, rng);
 
     scoring.state.lives -= 1;
     scoring.state.multiplier = Math.max(1, Math.floor(scoring.state.multiplier / 2));
-    player.invulnTimer = PLAYER_CONFIG.invulnDuration;
+    player.invulnTimer = FLIGHT_CONFIG.invulnDuration;
 
-    // Clear close-range bullets on hit so deaths are always fair & readable
+    // Clear nearby flak and missiles safely so damage is readable & fair
     for (let i = state.enemyBullets.length - 1; i >= 0; i -= 1) {
       const b = state.enemyBullets[i];
-      const dx = b.x - player.x;
-      const dz = b.z - player.z;
-      if (dx * dx + dz * dz < 49) state.enemyBullets.splice(i, 1);
+      if (Math.hypot(b.x - player.x, b.y - player.y, b.z - player.z) < 28) {
+        state.enemyBullets.splice(i, 1);
+      }
+    }
+    for (let i = state.enemyMissiles.length - 1; i >= 0; i -= 1) {
+      const m = state.enemyMissiles[i];
+      if (Math.hypot(m.x - player.x, m.y - player.y, m.z - player.z) < 34) {
+        state.enemyMissiles.splice(i, 1);
+      }
     }
 
     if (scoring.state.lives <= 0) {
@@ -337,27 +279,116 @@ export function createCombatSimulation({
       state.mode = 'gameover';
       scoring.recordFinalScore();
     } else {
-      scoring.addCallout('HULL BREACH!', player.x, player.z - 1.5, '#ff3358');
+      scoring.addCallout('HULL HIT!', player.x, player.y + 1.6, player.z - 4, '#ff3358');
     }
   }
 
-  function computeFallbackAimAngle() {
-    let bestDistSq = Infinity;
-    let tx = player.x;
-    let tz = player.z - 10;
+  function updateLocks() {
+    const prevCount = state.lockedTargets.length;
+    const candidates = [];
+
     for (const e of state.enemies) {
-      const d = (e.x - player.x) ** 2 + (e.z - player.z) ** 2;
-      if (d < bestDistSq) {
-        bestDistSq = d;
-        tx = e.x;
-        tz = e.z;
+      if (e.z > -4 || e.z < -175) continue;
+      projVec.set(e.x, e.y, e.z).project(camera);
+      if (projVec.z > 1) continue;
+      const dist = Math.hypot(projVec.x - state.aimNdcX, projVec.y - state.aimNdcY);
+      if (dist <= FLIGHT_CONFIG.lockRadiusNdc) {
+        candidates.push({
+          kind: 'enemy',
+          id: e.id,
+          turretIdx: -1,
+          x: e.x,
+          y: e.y,
+          z: e.z,
+          ndcX: projVec.x,
+          ndcY: projVec.y,
+          dist,
+        });
       }
     }
-    if (state.boss && ((state.boss.x - player.x) ** 2 + (state.boss.z - player.z) ** 2) < bestDistSq) {
-      tx = state.boss.x;
-      tz = state.boss.z;
+
+    if (state.boss) {
+      const boss = state.boss;
+      for (const td of boss.turrets) {
+        if (!td.alive) continue;
+        const off = bossVisual.turrets[td.index].localOffset;
+        const tx = boss.x + off.x;
+        const ty = boss.y + off.y;
+        const tz = boss.z + off.z;
+        projVec.set(tx, ty, tz).project(camera);
+        if (projVec.z > 1) continue;
+        const dist = Math.hypot(projVec.x - state.aimNdcX, projVec.y - state.aimNdcY);
+        if (dist <= FLIGHT_CONFIG.lockRadiusNdc * 1.15) {
+          candidates.push({
+            kind: 'turret',
+            id: 9000 + td.index,
+            turretIdx: td.index,
+            x: tx,
+            y: ty,
+            z: tz,
+            ndcX: projVec.x,
+            ndcY: projVec.y,
+            dist,
+          });
+        }
+      }
+      if (boss.exposed || candidates.length === 0) {
+        projVec.set(boss.x, boss.y, boss.z).project(camera);
+        const dist = Math.hypot(projVec.x - state.aimNdcX, projVec.y - state.aimNdcY);
+        if (dist <= FLIGHT_CONFIG.lockRadiusNdc * 1.25) {
+          candidates.push({
+            kind: 'boss',
+            id: 9999,
+            turretIdx: -1,
+            x: boss.x,
+            y: boss.y,
+            z: boss.z,
+            ndcX: projVec.x,
+            ndcY: projVec.y,
+            dist,
+          });
+        }
+      }
     }
-    return Math.atan2(player.x - tx, player.z - tz);
+
+    candidates.sort((a, b) => a.dist - b.dist);
+    state.lockedTargets = candidates.slice(0, FLIGHT_CONFIG.maxLocks);
+    if (state.mode === 'playing' && state.lockedTargets.length > prevCount) {
+      audio.playLockBeep(state.lockedTargets.length);
+    }
+  }
+
+  function launchMissileSalvo() {
+    const targets = state.lockedTargets.length > 0
+      ? state.lockedTargets
+      : [{ kind: 'free', id: -1, turretIdx: -1, x: state.aimWorld.x, y: state.aimWorld.y, z: state.aimWorld.z }];
+
+    audio.playMissileSalvo();
+    addTrauma(0.18);
+    state.fovPunch = Math.max(state.fovPunch, 2.2);
+
+    const count = Math.min(FLIGHT_CONFIG.maxLocks, targets.length);
+    for (let i = 0; i < count; i += 1) {
+      const t = targets[i];
+      const side = i % 2 === 0 ? -1 : 1;
+      state.playerMissiles.push({
+        isEnemy: false,
+        x: player.x + side * (1.2 + Math.floor(i / 2) * 0.45),
+        y: player.y - 0.35,
+        z: player.z - 1.2,
+        vx: side * (16 + i * 2.5),
+        vy: -4 + (i % 3) * 3,
+        vz: -95,
+        targetKind: t.kind,
+        targetId: t.id,
+        turretIdx: t.turretIdx,
+        life: 2.6,
+        smokeTimer: 0,
+      });
+    }
+    if (targets.length >= 3) {
+      scoring.addCallout(`MULTI-LOCK ×${targets.length}!`, player.x, player.y + 1.5, player.z - 8, '#3dff9c');
+    }
   }
 
   function stepGameplay(dt, sampled) {
@@ -370,114 +401,115 @@ export function createCombatSimulation({
       const g = plan.groups[i];
       if (!state.spawnedGroups.has(i) && state.waveTimer >= g.delay) {
         state.spawnedGroups.add(i);
-        const pts = waveDirector.spawnPositions(g.formation, g.count);
-        for (const p of pts) spawnEnemy(g.type, p.x, p.z);
+        const pts = waveDirector.spawnFormation(g.formation, g.count);
+        for (const p of pts) spawnEnemy(g.type, p.x, p.y, p.z);
       }
     }
 
-    // 2. Player movement, dash, aim, fire
+    // 2. Jet flight steering, Afterburner, Barrel Roll
     player.invulnTimer = Math.max(0, player.invulnTimer - dt);
-    player.dashCooldown = Math.max(0, player.dashCooldown - dt);
-    player.grazeFlash = Math.max(0, player.grazeFlash - dt);
+    player.rollCooldown = Math.max(0, player.rollCooldown - dt);
 
-    if (sampled.dash && player.dashCooldown <= 0 && player.dashTimer <= 0) {
-      const dx = sampled.moveX !== 0 || sampled.moveZ !== 0 ? sampled.moveX : -Math.sin(player.angle);
-      const dz = sampled.moveX !== 0 || sampled.moveZ !== 0 ? sampled.moveZ : -Math.cos(player.angle);
-      const len = Math.hypot(dx, dz) || 1;
-      player.dashDirX = dx / len;
-      player.dashDirZ = dz / len;
-      player.dashTimer = PLAYER_CONFIG.dashDuration;
-      player.dashCooldown = PLAYER_CONFIG.dashCooldown;
-      state.fovPunch = Math.max(state.fovPunch, 3.2);
-      audio.playDash();
-      vfx.spawnParticles(player.x, 0.8, player.z, 12, PALETTE.heroCyan, 4, 11, 1.1, 0.35, rng);
-    }
-
-    if (player.dashTimer > 0) {
-      player.dashTimer = Math.max(0, player.dashTimer - dt);
-      player.vx = player.dashDirX * PLAYER_CONFIG.dashSpeed;
-      player.vz = player.dashDirZ * PLAYER_CONFIG.dashSpeed;
-    } else {
-      player.vx += sampled.moveX * PLAYER_CONFIG.accel * dt;
-      player.vz += sampled.moveZ * PLAYER_CONFIG.accel * dt;
-      const damping = Math.exp(-PLAYER_CONFIG.drag * dt);
-      player.vx *= damping;
-      player.vz *= damping;
-      const spd = Math.hypot(player.vx, player.vz);
-      if (spd > PLAYER_CONFIG.moveSpeed) {
-        player.vx = (player.vx / spd) * PLAYER_CONFIG.moveSpeed;
-        player.vz = (player.vz / spd) * PLAYER_CONFIG.moveSpeed;
+    if (sampled.barrelRoll && player.rollCooldown <= 0 && player.rollTimer <= 0) {
+      player.rollTimer = FLIGHT_CONFIG.rollDuration;
+      player.rollCooldown = FLIGHT_CONFIG.rollCooldown;
+      audio.playBarrelRoll();
+      // Shred incoming enemy missiles cleanly during barrel roll!
+      let evaded = 0;
+      for (let i = state.enemyMissiles.length - 1; i >= 0; i -= 1) {
+        const m = state.enemyMissiles[i];
+        if (m.z > -55) {
+          vfx.spawnExplosion(m.x, m.y, m.z, 10, PALETTE.lockEmerald, 4, 12, 0.9, 0.35, rng);
+          state.enemyMissiles.splice(i, 1);
+          evaded += 1;
+        }
       }
+      if (evaded > 0) scoring.registerEvade(player.x, player.y, player.z - 6);
     }
 
-    player.x += player.vx * dt;
-    player.z += player.vz * dt;
-    const distFromCenter = Math.hypot(player.x, player.z);
-    if (distFromCenter > ARENA_CONFIG.playRadius - 1.2) {
-      const clampScale = (ARENA_CONFIG.playRadius - 1.2) / distFromCenter;
-      player.x *= clampScale;
-      player.z *= clampScale;
-    }
-
-    // Aiming: pointer raycast if mouse moved, else lock nearest threat
-    if (sampled.hasPointerMoved) {
-      state.aimPos.copy(sampled.aimPoint);
-      player.angle = Math.atan2(player.x - state.aimPos.x, player.z - state.aimPos.z);
+    if (player.rollTimer > 0) {
+      player.rollTimer = Math.max(0, player.rollTimer - dt);
+      const t = 1 - player.rollTimer / FLIGHT_CONFIG.rollDuration;
+      player.rollAngle = t * Math.PI * 2;
     } else {
-      player.angle = computeFallbackAimAngle();
-      state.aimPos.set(
-        player.x - Math.sin(player.angle) * 10,
-        0.85,
-        player.z - Math.cos(player.angle) * 10,
-      );
+      player.rollAngle = 0;
     }
 
-    const forwardX = -Math.sin(player.angle);
-    const forwardZ = -Math.cos(player.angle);
-    const rightX = Math.cos(player.angle);
-    const rightZ = -Math.sin(player.angle);
-    player.bankTilt = (player.vx * rightX + player.vz * rightZ) / PLAYER_CONFIG.moveSpeed;
-    player.pitchTilt = (player.vx * forwardX + player.vz * forwardZ) / PLAYER_CONFIG.moveSpeed;
+    player.boosting = sampled.boost && scoring.state.afterburner > 2;
+    if (player.boosting) {
+      scoring.state.afterburner = Math.max(0, scoring.state.afterburner - dt * 24);
+    } else {
+      scoring.state.afterburner = Math.min(100, scoring.state.afterburner + dt * 7.5);
+    }
 
-    // Firing dual plasma bolts
+    const targetSpeed = player.boosting ? FLIGHT_CONFIG.boostSpeed : FLIGHT_CONFIG.baseSpeed;
+    state.forwardSpeed = THREE.MathUtils.lerp(state.forwardSpeed, targetSpeed, Math.min(1, dt * 6));
+    state.mach = Number((state.forwardSpeed / 105).toFixed(1));
+
+    player.vx = THREE.MathUtils.lerp(player.vx, sampled.steerX * FLIGHT_CONFIG.steerSpeedX, Math.min(1, dt * 10));
+    player.vy = THREE.MathUtils.lerp(player.vy, sampled.steerY * FLIGHT_CONFIG.steerSpeedY, Math.min(1, dt * 10));
+    player.x = THREE.MathUtils.clamp(player.x + player.vx * dt, -FLIGHT_CONFIG.maxX, FLIGHT_CONFIG.maxX);
+    player.y = THREE.MathUtils.clamp(player.y + player.vy * dt, FLIGHT_CONFIG.minY, FLIGHT_CONFIG.maxY);
+
+    player.bankTilt = THREE.MathUtils.lerp(player.bankTilt, -(player.vx / FLIGHT_CONFIG.steerSpeedX) * FLIGHT_CONFIG.bankRollMax, Math.min(1, dt * 12));
+    player.pitchTilt = THREE.MathUtils.lerp(player.pitchTilt, (player.vy / FLIGHT_CONFIG.steerSpeedY) * FLIGHT_CONFIG.pitchMax, Math.min(1, dt * 12));
+
+    // Aim reticle NDC
+    if (sampled.hasPointerMoved) {
+      state.aimNdcX = sampled.aimNdcX;
+      state.aimNdcY = sampled.aimNdcY;
+    } else {
+      state.aimNdcX = THREE.MathUtils.clamp(player.x / (FLIGHT_CONFIG.maxX * 1.4), -0.6, 0.6);
+      state.aimNdcY = THREE.MathUtils.clamp((player.y - 6.5) / 14, -0.45, 0.55);
+    }
+    state.aimWorld.set(state.aimNdcX * 42, 7.5 + state.aimNdcY * 24, -105);
+
+    // Compute active locks
+    updateLocks();
+
+    // 3. Vulcan & Homing Missile fire
     player.fireTimer = Math.max(0, player.fireTimer - dt);
     if (sampled.firing && player.fireTimer <= 0) {
-      player.fireTimer = PLAYER_CONFIG.fireInterval;
-      playerMesh.triggerRecoil();
-      audio.playLaser();
-      for (const offset of [-0.42, 0.42]) {
-        if (state.playerBolts.length >= 118) break;
+      player.fireTimer = FLIGHT_CONFIG.vulcanInterval;
+      audio.playVulcan();
+      const dx = state.aimWorld.x - player.x;
+      const dy = state.aimWorld.y - player.y;
+      const dz = state.aimWorld.z - player.z;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const spd = FLIGHT_CONFIG.vulcanSpeed;
+      for (const side of [-0.75, 0.75]) {
+        if (state.playerBolts.length >= 136) break;
         state.playerBolts.push({
-          x: player.x + rightX * offset + forwardX * 1.1,
-          z: player.z + rightZ * offset + forwardZ * 1.1,
-          vx: forwardX * PLAYER_CONFIG.boltSpeed,
-          vz: forwardZ * PLAYER_CONFIG.boltSpeed,
-          angle: player.angle,
-          life: 1.1,
+          x: player.x + side,
+          y: player.y - 0.1,
+          z: player.z - 1.5,
+          vx: (dx / len) * spd,
+          vy: (dy / len) * spd,
+          vz: (dz / len) * spd,
+          life: 0.75,
         });
       }
     }
 
-    if (sampled.corona) {
-      triggerCoronaBurst();
+    if (sampled.missile) {
+      launchMissileSalvo();
     }
 
-    // 3. Update player bolts vs enemies & boss
+    // 4. Update Player Vulcan Bolts
     for (let i = state.playerBolts.length - 1; i >= 0; i -= 1) {
       const b = state.playerBolts[i];
       b.x += b.vx * dt;
+      b.y += b.vy * dt;
       b.z += b.vz * dt;
       b.life -= dt;
       let hit = false;
 
       for (let j = state.enemies.length - 1; j >= 0; j -= 1) {
         const e = state.enemies[j];
-        const dx = b.x - e.x;
-        const dz = b.z - e.z;
-        if (dx * dx + dz * dz <= (e.radius + 0.45) ** 2) {
-          e.hp -= PLAYER_CONFIG.boltDamage;
-          vfx.spawnParticles(b.x, 0.9, b.z, 4, PALETTE.heroCyan, 3, 9, 0.7, 0.22, rng);
-          if (e.hp <= 0) destroyEnemy(j);
+        if (Math.hypot(b.x - e.x, b.y - e.y, b.z - e.z) <= e.radius + 1.2) {
+          e.hp -= FLIGHT_CONFIG.vulcanDamage;
+          vfx.spawnExplosion(b.x, b.y, b.z, 4, PALETTE.heroCyan, 3, 10, 0.75, 0.25, rng);
+          if (e.hp <= 0) destroyEnemy(j, false);
           hit = true;
           break;
         }
@@ -485,303 +517,397 @@ export function createCombatSimulation({
 
       if (!hit && state.boss) {
         const boss = state.boss;
-        for (let tIdx = 0; tIdx < boss.turrets.length; tIdx += 1) {
-          const td = boss.turrets[tIdx];
+        for (const td of boss.turrets) {
           if (!td.alive) continue;
-          const off = bossVisual.turrets[tIdx].localOffset;
+          const off = bossVisual.turrets[td.index].localOffset;
           const tx = boss.x + off.x;
+          const ty = boss.y + off.y;
           const tz = boss.z + off.z;
-          if ((b.x - tx) ** 2 + (b.z - tz) ** 2 <= 1.35 ** 2) {
-            td.hp -= PLAYER_CONFIG.boltDamage;
-            vfx.spawnParticles(b.x, 1.4, b.z, 5, PALETTE.shardGold, 4, 10, 0.85, 0.25, rng);
+          if (Math.hypot(b.x - tx, b.y - ty, b.z - tz) <= 2.4) {
+            td.hp -= FLIGHT_CONFIG.vulcanDamage;
+            vfx.spawnExplosion(b.x, b.y, b.z, 5, PALETTE.shardGold, 4, 12, 0.85, 0.28, rng);
             if (td.hp <= 0) {
               td.alive = false;
-              vfx.spawnParticles(tx, 1.6, tz, 24, PALETTE.enemyCoral, 5, 16, 1.4, 0.55, rng);
-              spawnShards(tx, tz, 7);
-              scoring.registerKill(2800, tx, tz, 'TURRET SEVERED');
-              addTrauma(0.38);
-              audio.playEnemyDestroy(true);
+              vfx.spawnExplosion(tx, ty, tz, 26, PALETTE.enemyCoral, 7, 24, 1.4, 0.65, rng);
+              scoring.registerKill(3200, tx, ty, tz, 'TURRET SEVERED', false, player.boosting);
+              addTrauma(0.4);
+              audio.playJetDestroy(true);
             }
             hit = true;
             break;
           }
         }
-        if (!hit && (b.x - boss.x) ** 2 + (b.z - boss.z) ** 2 <= boss.radius ** 2) {
+        if (!hit && Math.hypot(b.x - boss.x, b.y - boss.y, b.z - boss.z) <= boss.radius) {
           const aliveTurrets = boss.turrets.filter((t) => t.alive).length;
-          const mult = aliveTurrets === 0 ? 1.0 : 0.45;
-          damageBoss(PLAYER_CONFIG.boltDamage * mult);
-          vfx.spawnParticles(b.x, 1.6, b.z, 4, PALETTE.bossGold, 3, 9, 0.8, 0.22, rng);
+          damageBoss(FLIGHT_CONFIG.vulcanDamage * (aliveTurrets === 0 ? 1.0 : 0.45), false);
+          vfx.spawnExplosion(b.x, b.y, b.z, 4, PALETTE.bossGold, 4, 11, 0.8, 0.24, rng);
           hit = true;
         }
       }
 
-      if (hit || b.life <= 0 || Math.hypot(b.x, b.z) > ARENA_CONFIG.radius + 2) {
-        state.playerBolts.splice(i, 1);
-      }
+      if (hit || b.life <= 0 || b.z < -210) state.playerBolts.splice(i, 1);
     }
 
-    // 4. Update enemies & AI firing
+    // 5. Update Player Homing Missiles (After Burner curved smoke-trail chase!)
+    for (let i = state.playerMissiles.length - 1; i >= 0; i -= 1) {
+      const m = state.playerMissiles[i];
+      m.life -= dt;
+      m.smokeTimer -= dt;
+      if (m.smokeTimer <= 0) {
+        m.smokeTimer = 0.025;
+        vfx.spawnSmoke(m.x, m.y, m.z, 0xf2f7ff, 0.9, 0.65);
+      }
+
+      // Resolve target position
+      let tx = state.aimWorld.x;
+      let ty = state.aimWorld.y;
+      let tz = state.aimWorld.z;
+      let foundEnemyIdx = -1;
+      if (m.targetKind === 'enemy') {
+        foundEnemyIdx = state.enemies.findIndex((e) => e.id === m.targetId);
+        if (foundEnemyIdx !== -1) {
+          tx = state.enemies[foundEnemyIdx].x;
+          ty = state.enemies[foundEnemyIdx].y;
+          tz = state.enemies[foundEnemyIdx].z;
+        }
+      } else if (m.targetKind === 'turret' && state.boss) {
+        const td = state.boss.turrets[m.turretIdx];
+        if (td && td.alive) {
+          const off = bossVisual.turrets[m.turretIdx].localOffset;
+          tx = state.boss.x + off.x;
+          ty = state.boss.y + off.y;
+          tz = state.boss.z + off.z;
+        }
+      } else if (m.targetKind === 'boss' && state.boss) {
+        tx = state.boss.x;
+        ty = state.boss.y;
+        tz = state.boss.z;
+      }
+
+      const dx = tx - m.x;
+      const dy = ty - m.y;
+      const dz = tz - m.z;
+      const dist = Math.hypot(dx, dy, dz) || 1;
+      const desireSpd = 165;
+      m.vx = THREE.MathUtils.lerp(m.vx, (dx / dist) * desireSpd, Math.min(1, dt * 8.5));
+      m.vy = THREE.MathUtils.lerp(m.vy, (dy / dist) * desireSpd, Math.min(1, dt * 8.5));
+      m.vz = THREE.MathUtils.lerp(m.vz, (dz / dist) * desireSpd, Math.min(1, dt * 8.5));
+
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.z += m.vz * dt;
+
+      let detonated = false;
+      for (let j = state.enemies.length - 1; j >= 0; j -= 1) {
+        const e = state.enemies[j];
+        if (Math.hypot(m.x - e.x, m.y - e.y, m.z - e.z) <= e.radius + 2.2) {
+          e.hp -= 120;
+          if (e.hp <= 0) destroyEnemy(j, true);
+          else vfx.spawnExplosion(m.x, m.y, m.z, 14, PALETTE.shardGold, 5, 16, 1.1, 0.45, rng);
+          detonated = true;
+          break;
+        }
+      }
+
+      if (!detonated && state.boss) {
+        const boss = state.boss;
+        for (const td of boss.turrets) {
+          if (!td.alive) continue;
+          const off = bossVisual.turrets[td.index].localOffset;
+          const bx = boss.x + off.x;
+          const by = boss.y + off.y;
+          const bz = boss.z + off.z;
+          if (Math.hypot(m.x - bx, m.y - by, m.z - bz) <= 3.2) {
+            td.hp -= 115;
+            vfx.spawnExplosion(m.x, m.y, m.z, 14, PALETTE.shardGold, 6, 18, 1.2, 0.48, rng);
+            if (td.hp <= 0) {
+              td.alive = false;
+              scoring.registerKill(3200, bx, by, bz, 'TURRET SEVERED', true, player.boosting);
+              audio.playJetDestroy(true);
+            }
+            detonated = true;
+            break;
+          }
+        }
+        if (!detonated && Math.hypot(m.x - boss.x, m.y - boss.y, m.z - boss.z) <= boss.radius + 1.5) {
+          const aliveTurrets = boss.turrets.filter((t) => t.alive).length;
+          damageBoss(110 * (aliveTurrets === 0 ? 1.0 : 0.55), true);
+          vfx.spawnExplosion(m.x, m.y, m.z, 16, PALETTE.shardGold, 6, 18, 1.3, 0.5, rng);
+          detonated = true;
+        }
+      }
+
+      if (detonated || m.life <= 0 || m.z < -210) state.playerMissiles.splice(i, 1);
+    }
+
+    // 6. Update Enemy Squadrons (zoom in from distance, hover/weave in attack zone, then break past)
     state.beams.length = 0;
-    for (let i = 0; i < state.enemies.length; i += 1) {
+    for (let i = state.enemies.length - 1; i >= 0; i -= 1) {
       const e = state.enemies[i];
-      const toPlayerX = player.x - e.x;
-      const toPlayerZ = player.z - e.z;
-      const dist = Math.hypot(toPlayerX, toPlayerZ) || 1;
-      const dirX = toPlayerX / dist;
-      const dirZ = toPlayerZ / dist;
+      // Cruise fast until reaching dogfight range z = -85..-30, then bank smoothly
+      const targetZSpeed = e.z < -78 ? e.speedZ * 1.45 : e.z < -26 ? e.speedZ * 0.28 : e.speedZ * 1.35;
+      e.z += targetZSpeed * dt;
+      e.x = THREE.MathUtils.clamp(e.anchorX + Math.sin(state.elapsed * 1.6 + e.phase) * 5.2, -17, 17);
+      e.y = THREE.MathUtils.clamp(e.anchorY + Math.cos(state.elapsed * 1.3 + e.phase) * 2.4, 2.5, 14.5);
 
-      if (e.type === 'dart') {
-        const perpX = -dirZ;
-        const perpZ = dirX;
-        const swirl = Math.sin(state.elapsed * 2.2 + e.phase) * 0.55;
-        e.vx = (dirX * 0.72 + perpX * swirl) * e.speed;
-        e.vz = (dirZ * 0.72 + perpZ * swirl) * e.speed;
-      } else if (e.type === 'bastion') {
-        const desiredDist = 11.5;
-        const radial = dist > desiredDist ? 1 : -0.45;
-        e.vx = dirX * radial * e.speed;
-        e.vz = dirZ * radial * e.speed;
-      } else if (e.type === 'lancer') {
-        const desiredDist = 17.5;
-        const radial = dist > desiredDist ? 0.8 : -0.6;
-        e.vx = dirX * radial * e.speed;
-        e.vz = dirZ * radial * e.speed;
-      } else {
-        // Weaver orbits at mid range
-        e.vx = (-dirZ * 0.85 + dirX * (dist > 13 ? 0.45 : -0.35)) * e.speed;
-        e.vz = (dirX * 0.85 + dirZ * (dist > 13 ? 0.45 : -0.35)) * e.speed;
-      }
-
-      e.x += e.vx * dt;
-      e.z += e.vz * dt;
-      const rLen = Math.hypot(e.x, e.z);
-      if (rLen > ARENA_CONFIG.playRadius - 1.5) {
-        e.x *= (ARENA_CONFIG.playRadius - 1.5) / rLen;
-        e.z *= (ARENA_CONFIG.playRadius - 1.5) / rLen;
-      }
-      e.angle = Math.atan2(-toPlayerX, -toPlayerZ);
-      e.visual.root.position.set(e.x, 0, e.z);
-      e.visual.root.rotation.y = e.angle;
+      e.visual.root.position.set(e.x, e.y, e.z);
+      e.visual.root.lookAt(player.x, player.y, player.z + 10);
       e.visual.animate(state.elapsed, e);
 
-      // Enemy contact collision
-      if (dist < e.radius + PLAYER_CONFIG.hitRadius) {
-        damagePlayer(`COLLIDED WITH ${e.type.toUpperCase()}`);
-      }
-
-      // Enemy patterns
-      e.fireTimer -= dt;
-      if (e.type === 'lancer') {
-        if (e.fireTimer <= 1.0 && e.fireTimer > 0) {
+      // Firing when in visible forward corridor (-110..-14)
+      if (e.z > -110 && e.z < -14) {
+        e.fireTimer -= dt;
+        if (e.type === 'sniper' && e.fireTimer <= 0.95 && e.fireTimer > 0) {
+          if (e.lockX === undefined || e.lockX === null) {
+            e.lockX = player.x;
+            e.lockY = player.y;
+          }
           e.chargeProgress = 1 - e.fireTimer;
+          const firing = e.fireTimer < 0.16;
           state.beams.push({
             x: e.x,
+            y: e.y,
             z: e.z,
-            angle: e.angle,
-            length: 34,
-            width: 0.72,
+            tx: e.lockX,
+            ty: e.lockY,
+            tz: player.z,
+            width: 0.48,
             color: PALETTE.enemyLime,
-            firing: e.fireTimer < 0.16,
+            firing,
           });
-          if (e.fireTimer < 0.16) {
-            // Line segment check to player
-            const lx = -Math.sin(e.angle);
-            const lz = -Math.cos(e.angle);
-            const proj = (player.x - e.x) * lx + (player.z - e.z) * lz;
-            if (proj > 0 && proj < 34) {
-              const perp = Math.abs((player.x - e.x) * lz - (player.z - e.z) * lx);
-              if (perp < 0.75 + PLAYER_CONFIG.hitRadius) {
-                damagePlayer('STRUCK BY LANCER RAILBEAM');
-              }
-            }
+          if (firing && Math.hypot(player.x - e.lockX, player.y - e.lockY) < 1.9) {
+            damagePlayer('SNIPER RAILBEAM IMPACT');
+            if (state.mode !== 'playing') break;
           }
         } else if (e.fireTimer <= 0) {
           e.fireTimer = e.fireInterval;
           e.chargeProgress = 0;
-        }
-      } else if (e.fireTimer <= 0) {
-        e.fireTimer = e.fireInterval;
-        const aim = Math.atan2(toPlayerX, toPlayerZ);
-        if (e.type === 'dart') {
-          spawnEnemyBullet(e.x, e.z, Math.sin(aim) * 14, Math.cos(aim) * 14, 0.42, PALETTE.enemyCoral, 'DART PLASMA');
-        } else if (e.type === 'bastion') {
-          for (let k = -2; k <= 2; k += 1) {
-            const a = aim + k * 0.24;
-            spawnEnemyBullet(e.x, e.z, Math.sin(a) * 10.5, Math.cos(a) * 10.5, 0.48, PALETTE.enemyAmber, 'BASTION SALVO');
-          }
-        } else if (e.type === 'weaver') {
-          for (let k = 0; k < 6; k += 1) {
-            const a = state.elapsed * 1.8 + (k / 6) * Math.PI * 2;
-            spawnEnemyBullet(e.x, e.z, Math.sin(a) * 9.5, Math.cos(a) * 9.5, 0.44, PALETTE.enemyViolet, 'WEAVER VORTEX');
+          e.lockX = null;
+          e.lockY = null;
+          const dx = player.x - e.x;
+          const dy = player.y - e.y;
+          const dz = player.z - e.z;
+          const dist = Math.hypot(dx, dy, dz) || 1;
+          if (e.type === 'bomber') {
+            state.enemyMissiles.push({
+              isEnemy: true,
+              x: e.x,
+              y: e.y,
+              z: e.z + 1.5,
+              vx: (dx / dist) * 44,
+              vy: (dy / dist) * 44,
+              vz: (dz / dist) * 44,
+              life: 3.4,
+              smokeTimer: 0,
+              sourceLabel: 'BOMBER HOMING MISSILE',
+            });
+          } else {
+            const count = e.type === 'gunship' ? 3 : 1;
+            const spd = e.type === 'gunship' ? 46 : 52;
+            for (let k = 0; k < count; k += 1) {
+              const offset = count === 1 ? 0 : (k - 1) * 3.5;
+              state.enemyBullets.push({
+                x: e.x,
+                y: e.y,
+                z: e.z + 1.4,
+                vx: ((dx + offset) / dist) * spd,
+                vy: (dy / dist) * spd,
+                vz: (dz / dist) * spd,
+                radius: 0.56,
+                color: e.type === 'gunship' ? PALETTE.enemyAmber : PALETTE.enemyCoral,
+                sourceLabel: `${e.type.toUpperCase()} CANNON`,
+                life: 3.5,
+              });
+            }
           }
         }
       }
+
+      if (e.z > 14) {
+        worldGroup.remove(e.visual.root);
+        state.enemies.splice(i, 1);
+      }
     }
 
-    // 5. Update Boss if active
+    // 7. Update Hyperion-IX Sky-Carrier Boss
     if (state.boss) {
       const boss = state.boss;
       boss.hitFlash = Math.max(0, boss.hitFlash - dt * 5);
-      boss.x = Math.sin(state.elapsed * 0.45) * 9.5;
-      boss.z = -8.2 + Math.cos(state.elapsed * 0.35) * 2.8;
-      bossVisual.root.position.set(boss.x, 0, boss.z);
+      boss.x = Math.sin(state.elapsed * 0.45) * 7.5;
+      boss.y = 9.8 + Math.cos(state.elapsed * 0.6) * 2.0;
+      boss.z = -46 + Math.sin(state.elapsed * 0.35) * 4.0;
+      bossVisual.root.position.set(boss.x, boss.y, boss.z);
 
       const aliveTurrets = boss.turrets.filter((t) => t.alive);
       boss.exposed = aliveTurrets.length === 0;
 
       for (const td of boss.turrets) {
         if (!td.alive) continue;
-        const off = bossVisual.turrets[td.index].localOffset;
-        const tx = boss.x + off.x;
-        const tz = boss.z + off.z;
-        const aim = Math.atan2(player.x - tx, player.z - tz);
-        td.aimAngle = Math.atan2(tx - player.x, tz - player.z);
         td.fireTimer -= dt;
         if (td.fireTimer <= 0) {
-          td.fireTimer = boss.exposed ? 1.0 : 1.45;
-          for (const spread of [-0.18, 0, 0.18]) {
-            const a = aim + spread;
-            spawnEnemyBullet(tx, tz, Math.sin(a) * 11.5, Math.cos(a) * 11.5, 0.46, PALETTE.enemyCoral, 'DREADNOUGHT TURRET');
-          }
+          td.fireTimer = boss.exposed ? 1.2 : 1.75;
+          const off = bossVisual.turrets[td.index].localOffset;
+          const tx = boss.x + off.x * 1.32;
+          const ty = boss.y + off.y * 1.32;
+          const tz = boss.z + off.z * 1.32;
+          const dx = player.x - tx;
+          const dy = player.y - ty;
+          const dz = player.z - tz;
+          const dist = Math.hypot(dx, dy, dz) || 1;
+          state.enemyBullets.push({
+            x: tx,
+            y: ty,
+            z: tz + 1.5,
+            vx: (dx / dist) * 52,
+            vy: (dy / dist) * 52,
+            vz: (dz / dist) * 52,
+            radius: 0.64,
+            color: PALETTE.enemyCoral,
+            sourceLabel: 'SKY-CARRIER TURRET',
+            life: 3.5,
+          });
         }
       }
 
-      // Boss radial spiral + twin thermal lances
-      boss.spiralTimer -= dt;
-      if (boss.spiralTimer <= 0) {
-        boss.spiralTimer = boss.exposed ? 0.55 : 0.9;
-        const arms = boss.exposed ? 10 : 6;
-        for (let k = 0; k < arms; k += 1) {
-          const a = state.elapsed * 1.4 + (k / arms) * Math.PI * 2;
-          spawnEnemyBullet(boss.x, boss.z, Math.sin(a) * 9.2, Math.cos(a) * 9.2, 0.48, PALETTE.bossGold, 'SOLAR DREADNOUGHT');
+      boss.missileTimer -= dt;
+      if (boss.missileTimer <= 0) {
+        boss.missileTimer = boss.exposed ? 1.9 : 2.8;
+        for (const side of [-4.5, 4.5]) {
+          const dx = player.x - (boss.x + side);
+          const dy = player.y - boss.y;
+          const dz = player.z - boss.z;
+          const dist = Math.hypot(dx, dy, dz) || 1;
+          state.enemyMissiles.push({
+            isEnemy: true,
+            x: boss.x + side,
+            y: boss.y,
+            z: boss.z + 3,
+            vx: (dx / dist) * 46,
+            vy: (dy / dist) * 46,
+            vz: (dz / dist) * 46,
+            life: 3.4,
+            smokeTimer: 0,
+            sourceLabel: 'HYPERION HOMING MISSILE',
+          });
         }
       }
 
       boss.lanceTimer -= dt;
-      if (boss.lanceTimer <= 1.4 && boss.lanceTimer > 0) {
-        const isFiring = boss.lanceTimer < 0.35;
-        if (boss.lanceState === 'idle') {
-          boss.lanceAngle = Math.atan2(boss.x - player.x, boss.z - player.z);
-          boss.lanceState = 'telegraph';
+      if (boss.lanceTimer <= 1.25 && boss.lanceTimer > 0) {
+        if (boss.lanceTx === null || boss.lanceTx === undefined) {
+          boss.lanceTx = player.x;
+          boss.lanceTy = player.y;
         }
-        for (const offsetAngle of [-0.26, 0.26]) {
-          const ang = boss.lanceAngle + offsetAngle;
-          state.beams.push({
-            x: boss.x,
-            z: boss.z,
-            angle: ang,
-            length: 42,
-            width: 1.35,
-            color: PALETTE.bossCrimson,
-            firing: isFiring,
-          });
-          if (isFiring) {
-            const lx = -Math.sin(ang);
-            const lz = -Math.cos(ang);
-            const proj = (player.x - boss.x) * lx + (player.z - boss.z) * lz;
-            if (proj > 0 && proj < 42) {
-              const perp = Math.abs((player.x - boss.x) * lz - (player.z - boss.z) * lx);
-              if (perp < 1.15 + PLAYER_CONFIG.hitRadius) {
-                damagePlayer('DESTROYED BY HYPERION THERMAL LANCE');
-              }
-            }
-          }
+        const firing = boss.lanceTimer < 0.25;
+        state.beams.push({
+          x: boss.x,
+          y: boss.y + 1.4,
+          z: boss.z + 2,
+          tx: boss.lanceTx,
+          ty: boss.lanceTy,
+          tz: player.z,
+          width: 1.0,
+          color: PALETTE.bossCrimson,
+          firing,
+        });
+        if (firing && Math.hypot(player.x - boss.lanceTx, player.y - boss.lanceTy) < 2.1) {
+          damagePlayer('HYPERION THERMAL LANCE');
         }
       } else if (boss.lanceTimer <= 0) {
         boss.lanceTimer = boss.exposed ? 3.2 : 4.6;
-        boss.lanceState = 'idle';
+        boss.lanceTx = null;
+        boss.lanceTy = null;
       }
 
       bossVisual.update(dt, state.elapsed, boss);
     }
 
-    // 6. Enemy bullets: move, GRAZE detection, and hit check
-    const grazeDistSq = PLAYER_CONFIG.grazeRadius ** 2;
+    // 8. Enemy Bullets (safe backward loop when damagePlayer splices!)
     for (let i = state.enemyBullets.length - 1; i >= 0; i -= 1) {
       const b = state.enemyBullets[i];
       if (!b) continue;
       b.x += b.vx * dt;
+      b.y += b.vy * dt;
       b.z += b.vz * dt;
       b.life -= dt;
 
-      const dx = b.x - player.x;
-      const dz = b.z - player.z;
-      const d2 = dx * dx + dz * dz;
-
-      if (!b.grazed && d2 <= grazeDistSq) {
-        b.grazed = true;
-        player.grazeFlash = 0.16;
-        scoring.registerGraze(player.x, player.z);
-        audio.playGraze(scoring.state.multiplier);
-        vfx.spawnParticles((b.x + player.x) * 0.5, 0.85, (b.z + player.z) * 0.5, 4, PALETTE.heroCyan, 4, 10, 0.85, 0.24, rng);
-      }
-
-      if (d2 <= (b.radius + PLAYER_CONFIG.hitRadius) ** 2) {
+      if (Math.hypot(b.x - player.x, b.y - player.y, b.z - player.z) <= b.radius + FLIGHT_CONFIG.hitRadius) {
         state.enemyBullets.splice(i, 1);
-        damagePlayer(`HIT BY ${b.sourceLabel}`);
+        damagePlayer(b.sourceLabel);
         if (state.mode !== 'playing') break;
         i = Math.min(i, state.enemyBullets.length);
         continue;
       }
 
-      if (b.life <= 0 || Math.hypot(b.x, b.z) > ARENA_CONFIG.radius + 2.5) {
-        state.enemyBullets.splice(i, 1);
-      }
+      if (b.life <= 0 || b.z > 16) state.enemyBullets.splice(i, 1);
     }
 
-    // 7. Golden Score Shards magnetic collection
-    for (let i = state.shards.length - 1; i >= 0; i -= 1) {
-      const s = state.shards[i];
-      s.life -= dt;
-      const dx = player.x - s.x;
-      const dz = player.z - s.z;
-      const dist = Math.hypot(dx, dz) || 1;
-      if (dist < 10.5 || scoring.state.coronaCharge >= 100) {
-        const pull = 28 / Math.max(2.0, dist);
-        s.vx += (dx / dist) * pull * dt * 10;
-        s.vz += (dz / dist) * pull * dt * 10;
+    // 9. Enemy Homing Missiles + Missile Warning
+    let warning = false;
+    for (let i = state.enemyMissiles.length - 1; i >= 0; i -= 1) {
+      const m = state.enemyMissiles[i];
+      if (!m) continue;
+      m.life -= dt;
+      m.smokeTimer -= dt;
+      if (m.smokeTimer <= 0) {
+        m.smokeTimer = 0.04;
+        vfx.spawnSmoke(m.x, m.y, m.z, 0xff8a7a, 0.75, 0.45);
       }
-      s.vx *= 0.94;
-      s.vz *= 0.94;
-      s.x += s.vx * dt;
-      s.z += s.vz * dt;
 
-      if (dist < 1.75) {
-        scoring.registerShard(s.x, s.z);
-        state.shards.splice(i, 1);
+      if (m.z < -8) {
+        const dx = player.x - m.x;
+        const dy = player.y - m.y;
+        const dz = player.z - m.z;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        m.vx = THREE.MathUtils.lerp(m.vx, (dx / dist) * 48, Math.min(1, dt * 2.2));
+        m.vy = THREE.MathUtils.lerp(m.vy, (dy / dist) * 48, Math.min(1, dt * 2.2));
+        m.vz = THREE.MathUtils.lerp(m.vz, (dz / dist) * 48, Math.min(1, dt * 2.2));
+      }
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      m.z += m.vz * dt;
+
+      if (m.z > -65 && m.z < 2) warning = true;
+
+      if (Math.hypot(m.x - player.x, m.y - player.y, m.z - player.z) <= 1.15 + FLIGHT_CONFIG.hitRadius) {
+        state.enemyMissiles.splice(i, 1);
+        damagePlayer(m.sourceLabel);
+        if (state.mode !== 'playing') break;
+        i = Math.min(i, state.enemyMissiles.length);
         continue;
       }
-      if (s.life <= 0) state.shards.splice(i, 1);
+      if (m.life <= 0 || m.z > 14) state.enemyMissiles.splice(i, 1);
     }
+    state.missileWarning = warning;
 
-    // 8. Wave completion check
+    // 10. Wave Clear Check
     if (state.spawnedGroups.size >= plan.groups.length && state.enemies.length === 0 && !state.boss) {
-      scoring.awardPoints(SCORING_CONFIG.waveClearBonus + state.wave * 400);
-      scoring.addCallout(`WAVE ${String(state.wave).padStart(2, '0')} CLEARED!`, 0, -2, '#7eff3b');
+      scoring.awardPoints(SCORING_CONFIG.waveClearBonus + state.wave * 500);
+      scoring.addCallout(`WAVE ${String(state.wave).padStart(2, '0')} CLEARED!`, 0, 9.5, -24, '#7eff3b');
       audio.playWaveClear();
       startWave(state.wave + 1);
     }
   }
 
   function stepAttractMode(dt) {
-    // Graceful orbital flight in title screen
-    player.x = Math.sin(state.elapsed * 0.7) * 7.5;
-    player.z = 5.5 + Math.cos(state.elapsed * 0.7) * 3.5;
-    player.angle = Math.atan2(-Math.cos(state.elapsed * 0.7) * 7.5, Math.sin(state.elapsed * 0.7) * 3.5);
-    player.bankTilt = Math.cos(state.elapsed * 0.7) * 0.5;
+    player.x = Math.sin(state.elapsed * 0.85) * 6.5;
+    player.y = 6.2 + Math.cos(state.elapsed * 1.1) * 1.6;
+    player.bankTilt = -Math.cos(state.elapsed * 0.85) * 0.35;
+    player.pitchTilt = -Math.sin(state.elapsed * 1.1) * 0.14;
+    state.forwardSpeed = FLIGHT_CONFIG.baseSpeed;
     for (let i = 0; i < state.enemies.length; i += 1) {
       const e = state.enemies[i];
-      const a = state.elapsed * 0.4 + i * 1.5;
-      e.x = Math.cos(a) * (10 + i * 1.5);
-      e.z = -5 + Math.sin(a) * 5;
-      e.visual.root.position.set(e.x, 0, e.z);
-      e.visual.root.rotation.y = -a;
+      e.x = e.anchorX + Math.sin(state.elapsed * 1.2 + i) * 3.0;
+      e.y = e.anchorY + Math.cos(state.elapsed * 1.4 + i) * 1.4;
+      e.visual.root.position.set(e.x, e.y, e.z);
+      e.visual.root.lookAt(player.x, player.y, player.z + 10);
       e.visual.animate(state.elapsed, e);
     }
+    updateLocks();
   }
 
   function update(rawDt) {
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.max(0, Math.min(rawDt, 0.05));
     const sampled = input.sample();
 
     if (sampled.muteToggle) audio.toggleMute();
@@ -826,52 +952,56 @@ export function createCombatSimulation({
       }
     }
 
-    // Visual sync (always runs on real dt so animations & camera stay responsive)
-    arena.update(dt, state.elapsed, scoring.state.coronaCharge, Boolean(state.boss));
-    playerMesh.root.position.set(player.x, 0, player.z);
-    playerMesh.root.rotation.y = player.angle;
+    // World & VFX updates
+    const activeWorldSpeed = state.mode === 'paused' ? 0 : state.forwardSpeed;
+    corridor.update(dt, state.elapsed, activeWorldSpeed);
+
+    playerMesh.root.position.set(player.x, player.y, player.z);
     playerMesh.update(dt, state.elapsed, {
       bankTilt: player.bankTilt,
       pitchTilt: player.pitchTilt,
-      dashing: player.dashTimer > 0,
+      rollAngle: player.rollAngle,
+      rolling: player.rollTimer > 0,
+      boosting: player.boosting,
       invulnTimer: player.invulnTimer,
-      coronaCharge: scoring.state.coronaCharge,
-      grazeFlash: player.grazeFlash,
     });
 
     vfx.update(dt, state.elapsed, {
+      forwardSpeed: activeWorldSpeed,
+      boosting: player.boosting,
       playerBolts: state.playerBolts,
+      playerMissiles: state.playerMissiles,
       enemyBullets: state.enemyBullets,
-      shards: state.shards,
+      enemyMissiles: state.enemyMissiles,
       beams: state.beams,
-      dashing: player.dashTimer > 0,
-      trailPoint: { x: player.x, z: player.z, angle: player.angle },
-      aimPos: state.aimPos,
-      showReticle: state.mode === 'playing',
     });
 
-    // Camera follow + trauma shake + FOV punch
-    state.trauma = Math.max(0, state.trauma - 1.6 * dt);
-    state.fovPunch = Math.max(0, state.fovPunch - 18 * dt);
+    // Chase Camera behind jet + trauma shake + Afterburner FOV punch
+    state.trauma = Math.max(0, state.trauma - 1.7 * dt);
+    state.fovPunch = Math.max(0, state.fovPunch - 16 * dt);
     const shake = state.trauma * state.trauma;
-    const targetCamX = player.x * ARENA_CONFIG.cameraLeadFactor;
-    const targetCamZ = ARENA_CONFIG.cameraBackZ + player.z * ARENA_CONFIG.cameraLeadFactor;
     const shakeX = Math.sin(state.elapsed * 43) * 0.75 * shake;
     const shakeY = Math.cos(state.elapsed * 37) * 0.55 * shake;
 
-    camTarget.set(targetCamX + shakeX, ARENA_CONFIG.cameraHeight + shakeY, targetCamZ);
-    camera.position.lerp(camTarget, Math.min(1, dt * 8));
-    camera.lookAt(player.x * 0.35, 0.4, player.z * 0.25 - 2.0);
-    const desiredFov = ARENA_CONFIG.cameraFov + state.fovPunch;
-    if (Math.abs(camera.fov - desiredFov) > 0.05) {
-      camera.fov = desiredFov;
+    camTarget.set(
+      player.x * FLIGHT_CONFIG.cameraFollowFactor + shakeX,
+      player.y + FLIGHT_CONFIG.cameraOffsetY + shakeY,
+      FLIGHT_CONFIG.cameraZ,
+    );
+    camera.position.lerp(camTarget, Math.min(1, dt * 10));
+    camLookTarget.set(player.x * 0.62, player.y * 0.72 + 1.5, -52);
+    camera.lookAt(camLookTarget);
+    camera.rotation.z = player.bankTilt * -0.18;
+
+    const targetFov = (player.boosting ? FLIGHT_CONFIG.boostFov : FLIGHT_CONFIG.cameraFov) + state.fovPunch;
+    if (Math.abs(camera.fov - targetFov) > 0.05) {
+      camera.fov = THREE.MathUtils.lerp(camera.fov, targetFov, Math.min(1, dt * 8));
       camera.updateProjectionMatrix();
     }
 
     input.endFrame();
   }
 
-  // Start in title mode on load
   resetRun(false);
 
   return {
@@ -882,8 +1012,6 @@ export function createCombatSimulation({
     worldGroup,
     spawnEnemy,
     spawnBoss,
-    spawnEnemyBullet,
-    spawnShards,
     resetRun,
     update,
     dispose() {

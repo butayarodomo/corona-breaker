@@ -1,25 +1,21 @@
-// Same-frame keyboard and mouse raycast input controller on the y=0 combat plane.
+// Same-frame flight steering, mouse/keyboard reticle aiming, missile salvo, boost, and barrel roll input.
 
-import * as THREE from 'three';
-
-export function createInputController(canvas, camera) {
+export function createInputController(canvas) {
   const keys = new Set();
   const justPressed = new Set();
-  const ndc = new THREE.Vector2(0, 0.2);
-  const raycaster = new THREE.Raycaster();
-  const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.85);
-  const aimPoint = new THREE.Vector3(0, 0.85, -8);
 
-  let mouseLeft = false;
-  let mouseRight = false;
+  let aimNdcX = 0;
+  let aimNdcY = 0.08;
   let hasPointerMoved = false;
+  let mouseLeft = false;
+  let mouseRightJust = false;
   let pointerJustLeft = false;
 
   function updateAimFromClient(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
-    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    aimNdcX = Math.max(-0.92, Math.min(0.92, ((clientX - rect.left) / rect.width) * 2 - 1));
+    aimNdcY = Math.max(-0.85, Math.min(0.85, -((clientY - rect.top) / rect.height) * 2 + 1));
     hasPointerMoved = true;
   }
 
@@ -45,13 +41,12 @@ export function createInputController(canvas, camera) {
       mouseLeft = true;
       pointerJustLeft = true;
     } else if (e.button === 2) {
-      mouseRight = true;
+      mouseRightJust = true;
     }
   }
 
   function onPointerUp(e) {
     if (e.button === 0) mouseLeft = false;
-    else if (e.button === 2) mouseRight = false;
   }
 
   function onContextMenu(e) {
@@ -62,7 +57,7 @@ export function createInputController(canvas, camera) {
     keys.clear();
     justPressed.clear();
     mouseLeft = false;
-    mouseRight = false;
+    mouseRightJust = false;
   }
 
   window.addEventListener('keydown', onKeyDown);
@@ -74,40 +69,38 @@ export function createInputController(canvas, camera) {
   canvas.addEventListener('contextmenu', onContextMenu);
 
   function sample() {
-    let moveX = 0;
-    let moveZ = 0;
-    if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
-    if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
-    if (keys.has('KeyW') || keys.has('ArrowUp')) moveZ -= 1;
-    if (keys.has('KeyS') || keys.has('ArrowDown')) moveZ += 1;
+    let steerX = 0;
+    let steerY = 0;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) steerX -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) steerX += 1;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) steerY += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) steerY -= 1;
 
-    if (moveX !== 0 && moveZ !== 0) {
+    if (steerX !== 0 && steerY !== 0) {
       const inv = 1 / Math.SQRT2;
-      moveX *= inv;
-      moveZ *= inv;
-    }
-
-    if (hasPointerMoved) {
-      raycaster.setFromCamera(ndc, camera);
-      raycaster.ray.intersectPlane(groundPlane, aimPoint);
+      steerX *= inv;
+      steerY *= inv;
     }
 
     const firing = mouseLeft || keys.has('Space');
-    const dash = justPressed.has('ShiftLeft') || justPressed.has('ShiftRight') || mouseRight;
-    const corona = justPressed.has('KeyE') || justPressed.has('KeyQ');
+    const missile = justPressed.has('KeyE') || mouseRightJust;
+    const boost = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const barrelRoll = justPressed.has('KeyQ');
     const pauseToggle = justPressed.has('KeyP') || justPressed.has('Escape');
     const restart = justPressed.has('KeyR');
     const muteToggle = justPressed.has('KeyM');
     const confirm = justPressed.has('Enter') || justPressed.has('Space') || pointerJustLeft;
 
     return {
-      moveX,
-      moveZ,
-      aimPoint,
+      steerX,
+      steerY,
+      aimNdcX,
+      aimNdcY,
       hasPointerMoved,
       firing,
-      dash,
-      corona,
+      missile,
+      boost,
+      barrelRoll,
       pauseToggle,
       restart,
       muteToggle,
@@ -117,6 +110,7 @@ export function createInputController(canvas, camera) {
 
   function endFrame() {
     justPressed.clear();
+    mouseRightJust = false;
     pointerJustLeft = false;
   }
 
