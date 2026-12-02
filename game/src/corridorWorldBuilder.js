@@ -483,12 +483,12 @@ function createShipWakeMaterial() {
   });
 }
 
-function buildExtrudedShape(pts, depth) {
+function buildExtrudedShape(pts, depth, bevel = 0.06) {
   const s = new THREE.Shape();
   s.moveTo(pts[0][0], pts[0][1]);
   for (let i = 1; i < pts.length; i += 1) s.lineTo(pts[i][0], pts[i][1]);
   s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 1 });
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1 });
   g.translate(0, 0, -depth * 0.5);
   g.rotateX(Math.PI * 0.5);
   return g;
@@ -499,45 +499,59 @@ function buildNavalShip(mats, wakeMat, bootMat, isCarrier = false) {
   let radar = null;
   if (isCarrier) {
     const hullPts = [[0, 15.5], [2.4, 9.5], [3.1, 1.0], [2.9, -11.5], [2.2, -13.5], [-2.2, -13.5], [-2.9, -11.5], [-3.1, 1.0], [-2.4, 9.5]];
-    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 1.25), mats.gantrySteel);
-    hull.position.y = 0.35;
-    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.02, z * 1.01]), 0.36), bootMat);
-    boot.position.y = -0.18;
+    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 1.15, 0.06), mats.gantrySteel);
+    hull.position.y = 0.55;
+    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.02, z * 1.01]), 0.26, 0.02), bootMat);
+    boot.position.y = -0.23;
 
-    const deckPts = [[1.5, 16.2], [3.6, 12.2], [4.0, -13.2], [-2.6, -13.2], [-4.5, 1.8], [-3.8, 9.8], [-0.4, 16.2]];
-    const flightDeck = new THREE.Mesh(buildExtrudedShape(deckPts, 0.28), mats.tarmacMat);
-    flightDeck.position.y = 1.12;
-    const angleStrip = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 22.5), mats.runwayMat);
-    angleStrip.position.set(-1.1, 1.29, -0.4);
-    angleStrip.rotation.y = 0.13;
+    const deckPts = [[2.2, 16.0], [3.8, 11.0], [4.1, -13.2], [-2.8, -13.2], [-4.9, 2.5], [-4.4, 9.2], [-1.5, 16.0]];
+    const flightDeck = new THREE.Mesh(buildExtrudedShape(deckPts, 0.22, 0.04), mats.tarmacMat);
+    flightDeck.position.y = 1.335;
 
-    // Starboard Island Superstructure + Pri-Fly + Rotating Radar
+    const deckRunwayMat = mats.runwayMat.clone();
+    deckRunwayMat.polygonOffset = true;
+    deckRunwayMat.polygonOffsetFactor = -2;
+    deckRunwayMat.polygonOffsetUnits = -2;
+    const angleGeo = new THREE.PlaneGeometry(2.7, 19.5);
+    angleGeo.rotateX(-Math.PI * 0.5);
+    const angleStrip = new THREE.Mesh(angleGeo, deckRunwayMat);
+    angleStrip.position.set(-1.45, 1.505, -1.8);
+    angleStrip.rotation.y = -0.12;
+    angleStrip.renderOrder = 2;
+
+    const bowGeo = new THREE.PlaneGeometry(1.1, 9.6);
+    bowGeo.rotateX(-Math.PI * 0.5);
+    const bowStrip = new THREE.Mesh(bowGeo, deckRunwayMat);
+    bowStrip.position.set(0.45, 1.502, 10.2);
+    bowStrip.renderOrder = 2;
+
+    // Starboard Island Superstructure seated flush at y = 1.485
     const isl = new THREE.Group();
-    const tower = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.5, 5.4), mats.hangarSteel);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(1.35, 2.5, 5.2), mats.hangarSteel);
     tower.position.y = 1.25;
-    const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.42, 2.4), mats.canopyGlass);
-    brWin.position.set(0, 2.1, 0.9);
-    const priFly = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 1.5), mats.canopyGlass);
-    priFly.position.set(-0.15, 2.75, 0.6);
-    const funnel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.6), mats.ordnanceDark);
-    funnel.position.set(0, 2.75, -1.5);
-    const arrayP = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.55, 0.7), mats.concreteMat);
-    arrayP.position.set(0, 1.65, 1.8);
+    const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.42, 2.3), mats.canopyGlass);
+    brWin.position.set(0, 2.1, 0.85);
+    const priFly = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.42, 1.4), mats.canopyGlass);
+    priFly.position.set(-0.12, 2.75, 0.55);
+    const funnel = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.5), mats.ordnanceDark);
+    funnel.position.set(0, 2.75, -1.4);
+    const arrayP = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.55, 0.7), mats.concreteMat);
+    arrayP.position.set(0, 1.65, 1.7);
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 2.2, 6), mats.gantrySteel);
     mast.position.set(0, 3.6, -0.2);
     radar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 0.22), mats.serviceYellow);
     radar.position.set(0, 4.7, -0.2);
     isl.add(tower, brWin, priFly, funnel, arrayP, mast, radar);
-    isl.position.set(3.1, 1.26, -1.8);
+    isl.position.set(3.15, 1.485, -3.2);
 
-    // 3 miniature parked carrier jets along starboard bow & stern
-    for (const [jx, jz] of [[2.1, 8.8], [2.2, 5.4], [1.9, -10.2]]) {
+    // 3 miniature parked carrier jets seated cleanly at y = 1.62 inside deck bounds
+    for (const [jx, jz] of [[2.55, 9.8], [2.65, 6.2], [2.55, -10.8]]) {
       const jet = new THREE.Group();
       jet.add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 1.6), mats.heroUpper));
       const w = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.55), mats.heroTrim);
       w.position.z = -0.15;
       jet.add(w);
-      jet.position.set(jx, 1.4, jz);
+      jet.position.set(jx, 1.62, jz);
       jet.rotation.y = jz > 0 ? 0.2 : -0.35;
       g.add(jet);
     }
@@ -546,44 +560,45 @@ function buildNavalShip(mats, wakeMat, bootMat, isCarrier = false) {
     wake.rotation.x = -Math.PI * 0.5;
     wake.position.set(0, -0.52, -30.5);
     wake.renderOrder = 1;
-    g.add(hull, boot, flightDeck, angleStrip, isl, wake);
+    g.add(hull, boot, flightDeck, angleStrip, bowStrip, isl, wake);
   } else {
     const hullPts = [[0, 10.2], [1.05, 5.4], [1.35, 0.2], [1.15, -7.2], [0.85, -8.8], [-0.85, -8.8], [-1.15, -7.2], [-1.35, 0.2], [-1.05, 5.4]];
-    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 0.95), mats.gantrySteel);
-    hull.position.y = 0.26;
-    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.03, z * 1.01]), 0.28), bootMat);
-    boot.position.y = -0.16;
+    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 0.95, 0.06), mats.gantrySteel);
+    hull.position.y = 0.28;
+    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.03, z * 1.01]), 0.26, 0.02), bootMat);
+    boot.position.y = -0.18;
 
     const vls = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 1.8), mats.concreteMat);
-    vls.position.set(0, 0.85, 3.8);
+    vls.position.set(0, 0.88, 3.8);
     const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.36, 8), mats.hangarSteel);
-    gun.position.set(0, 0.92, 6.2);
+    gun.position.set(0, 0.96, 6.2);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.25, 6), mats.ordnanceDark);
     barrel.rotation.x = Math.PI * 0.42;
-    barrel.position.set(0, 1.05, 6.9);
+    barrel.position.set(0, 1.08, 6.9);
 
     const deckhouse = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.35, 4.6), mats.hangarSteel);
-    deckhouse.position.set(0, 1.4, -0.6);
+    deckhouse.position.set(0, 1.44, -0.6);
     const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.34, 1.5), mats.canopyGlass);
-    brWin.position.set(0, 1.82, 0.8);
+    brWin.position.set(0, 1.86, 0.8);
     const aegis = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.45, 0.65), mats.concreteMat);
-    aegis.position.set(0, 1.5, 1.55);
+    aegis.position.set(0, 1.54, 1.55);
     const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.72, 0.95), mats.ordnanceDark);
-    f1.position.set(0, 2.35, -0.2);
+    f1.position.set(0, 2.4, -0.2);
     const f2 = f1.clone();
     f2.position.z = -2.2;
     const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 1.9, 6), mats.gantrySteel);
-    mast.position.set(0, 2.95, 0.8);
+    mast.position.set(0, 3.0, 0.8);
     radar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.2, 0.16), mats.serviceYellow);
-    radar.position.set(0, 3.9, 0.8);
+    radar.position.set(0, 3.95, 0.8);
 
     const hangar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.95, 1.8), mats.hangarSteel);
-    hangar.position.set(0, 1.2, -3.6);
+    hangar.position.set(0, 1.24, -3.6);
     const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.68, 0.1), mats.ordnanceDark);
-    door.position.set(0, 1.15, -4.52);
-    const pad = new THREE.Mesh(new THREE.CircleGeometry(0.92, 14), mats.concreteMat);
-    pad.rotation.x = -Math.PI * 0.5;
-    pad.position.set(0, 0.76, -6.6);
+    door.position.set(0, 1.19, -4.52);
+    const padGeo = new THREE.CircleGeometry(0.92, 14);
+    padGeo.rotateX(-Math.PI * 0.5);
+    const pad = new THREE.Mesh(padGeo, mats.concreteMat);
+    pad.position.set(0, 0.84, -6.6);
 
     const wake = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 22), wakeMat);
     wake.rotation.x = -Math.PI * 0.5;
