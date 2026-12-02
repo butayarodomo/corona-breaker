@@ -57,19 +57,57 @@ function buildAviationTexture(maxAniso) {
   return tex;
 }
 
-function buildMesaTexture(maxAniso) {
+function buildTerrainTexture(maxAniso) {
   const s = 256;
   const { canvas, ctx } = makeCanvas(s);
   const g = ctx.createLinearGradient(0, 0, 0, s);
-  g.addColorStop(0, '#c87e48');
-  g.addColorStop(0.5, '#924b2e');
-  g.addColorStop(1, '#52291e');
+  g.addColorStop(0.0, '#6c727a');
+  g.addColorStop(0.32, '#5a6650');
+  g.addColorStop(0.68, '#4e5d3e');
+  g.addColorStop(0.9, '#8b836b');
+  g.addColorStop(1.0, '#b9a882');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, s, s);
-  for (let y = 0; y < s; y += 14) {
-    ctx.fillStyle = y % 28 === 0 ? 'rgba(255,198,130,0.14)' : 'rgba(24,12,10,0.2)';
-    ctx.fillRect(0, y, s, 6);
+  for (let y = 0; y < s; y += 6) {
+    const v = ((y * 37) % 19) * 0.01;
+    ctx.fillStyle = y % 12 === 0 ? `rgba(255,250,235,${0.05 + v})` : `rgba(20,26,22,${0.08 + v})`;
+    ctx.fillRect(0, y, s, 3);
   }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = maxAniso;
+  return tex;
+}
+
+function buildRunwayTexture(maxAniso) {
+  const w = 256;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#2d323a';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 60; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+    ctx.fillRect((i * 41) % w, (i * 83) % h, 36, 48);
+  }
+  ctx.fillStyle = '#d8dee6';
+  ctx.fillRect(10, 0, 6, h);
+  ctx.fillRect(w - 16, 0, 6, h);
+  for (let y = 16; y < h; y += 56) {
+    ctx.fillRect(w / 2 - 4, y, 8, 30);
+  }
+  // Threshold piano keys & tire skid zone
+  for (let x = 28; x < w - 28; x += 26) {
+    if (Math.abs(x - w / 2) < 16) continue;
+    ctx.fillRect(x, 12, 12, 34);
+    ctx.fillRect(x, h - 46, 12, 34);
+  }
+  ctx.fillStyle = 'rgba(18, 20, 24, 0.38)';
+  ctx.fillRect(w / 2 - 28, 60, 14, 120);
+  ctx.fillRect(w / 2 + 14, 60, 14, 120);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -125,7 +163,8 @@ export function injectHitFlash(material, key = 'std') {
 export function createMaterialLibrary(renderer) {
   const maxAniso = renderer ? Math.min(8, renderer.capabilities.getMaxAnisotropy()) : 1;
   const airTex = buildAviationTexture(maxAniso);
-  const mesaTex = buildMesaTexture(maxAniso);
+  const terrainTex = buildTerrainTexture(maxAniso);
+  const runwayTex = buildRunwayTexture(maxAniso);
 
   const matte = (color, roughness = 0.66, metalness = 0.16, map = airTex, envInt = 0.85) =>
     new THREE.MeshStandardMaterial({ color, map, roughness, metalness, envMapIntensity: envInt });
@@ -146,8 +185,19 @@ export function createMaterialLibrary(renderer) {
   const bossTrim = matte(0xb57b32, 0.6, 0.18, null, 0.85);
   const bossRadome = matte(0xc8cfd8, 0.58, 0.12, airTex, 0.8);
 
+  const terrainCliff = new THREE.MeshStandardMaterial({ map: terrainTex, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.45 });
   const mats = {
-    mesaRock: new THREE.MeshStandardMaterial({ map: mesaTex, roughness: 0.84, metalness: 0.06, envMapIntensity: 0.55 }),
+    mesaRock: terrainCliff,
+    terrainCliff,
+    sandBeach: matte(0xb8a67e, 0.92, 0.02, null, 0.35),
+    coastalForest: matte(0x3c5236, 0.86, 0.03, null, 0.4),
+    runwayMat: new THREE.MeshStandardMaterial({ map: runwayTex, roughness: 0.84, metalness: 0.08, envMapIntensity: 0.5 }),
+    tarmacMat: matte(0x4a5058, 0.86, 0.08, null, 0.45),
+    concreteMat: matte(0x888d92, 0.82, 0.06, null, 0.5),
+    hangarSteel: matte(0x5d6770, 0.58, 0.42, airTex, 0.75),
+    serviceYellow: matte(0xc89a32, 0.55, 0.2, null, 0.7),
+    beaconAmber: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
+    beaconWhite: new THREE.MeshBasicMaterial({ color: 0xf4f8ff }),
     gantrySteel: matte(0x465568, 0.62, 0.34, airTex, 0.9),
     gildedBronze: matte(0x9e7d45, 0.45, 0.62, null, 1.0),
     obsidianMetal: ordnanceDark,
@@ -195,7 +245,8 @@ export function createMaterialLibrary(renderer) {
 
   function dispose() {
     airTex.dispose();
-    mesaTex.dispose();
+    terrainTex.dispose();
+    runwayTex.dispose();
     for (const m of Object.values(mats)) m.dispose();
   }
 

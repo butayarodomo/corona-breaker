@@ -259,27 +259,34 @@ export function createVfxPipeline(scene) {
 
   function spawnExplosion(x, y, z, count, colorHex, speedMin, speedMax, size = 1.2, life = 0.65, rng = null) {
     const rand = rng ? () => rng.next() : Math.random;
+    const smokeCount = Math.min(8, Math.max(2, Math.floor(count * 0.25)));
+    for (let i = 0; i < smokeCount; i += 1) {
+      const ox = (rand() - 0.5) * 1.8;
+      const oy = (rand() - 0.4) * 1.4;
+      const oz = (rand() - 0.5) * 1.8;
+      spawnSmoke(x + ox, y + oy, z + oz, size * (2.4 + rand() * 1.6), 0.75 + rand() * 0.55, i % 3 === 0 ? 0xff7b29 : 0x2c3038);
+    }
     for (let i = 0; i < count; i += 1) {
       const p = sparkPool[sparkCursor];
       sparkCursor = (sparkCursor + 1) % MAX_PARTICLES;
       const theta = rand() * Math.PI * 2;
-      const phi = (rand() - 0.5) * Math.PI;
+      const phi = (rand() - 0.38) * Math.PI;
       const spd = speedMin + rand() * (speedMax - speedMin);
       p.active = true;
       p.x = x;
       p.y = y;
       p.z = z;
       p.vx = Math.cos(theta) * Math.cos(phi) * spd;
-      p.vy = Math.sin(phi) * spd;
+      p.vy = Math.sin(phi) * spd + 2.5;
       p.vz = Math.sin(theta) * Math.cos(phi) * spd;
       p.life = life * (0.65 + rand() * 0.6);
       p.maxLife = p.life;
-      p.size = size * (0.65 + rand() * 0.75);
-      p.color = colorHex;
+      p.size = size * (0.55 + rand() * 0.65);
+      p.color = i % 4 === 0 ? 0x3b3f46 : (i % 3 === 0 ? 0xff8c24 : colorHex);
     }
     burstLight.position.set(x, y, z);
-    burstLight.color.setHex(colorHex);
-    burstLight.intensity = 16;
+    burstLight.color.setHex(0xff9a3c);
+    burstLight.intensity = 12;
   }
 
   function reset() {
@@ -440,6 +447,10 @@ export function createVfxPipeline(scene) {
         p.active = false;
         continue;
       }
+      const drag = Math.max(0.2, 1 - dt * 1.4);
+      p.vx *= drag;
+      p.vy = p.vy * drag - 14.0 * dt;
+      p.vz *= drag;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt + forwardDz * 0.4;

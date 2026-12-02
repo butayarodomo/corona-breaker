@@ -1,324 +1,506 @@
-// Organic sunlit archipelago & dynamic FBM ocean corridor with coastal islands, rock arches, and cloud banks.
-
 import * as THREE from 'three';
+
+const WEATHER_PRESETS = {
+  clear: { zenith: 0x2d6cb5, horizon: 0xc2daf2, sun: 0xfff3dc, sunInt: 2.75, hemiSky: 0xaad4ff, hemiGnd: 0x4f6348, fog: 0.0021, overcast: 0.08, sunPos: [14, 28, -32], cloudTint: 0xffffff, cloudOp: 0.90 },
+  partly: { zenith: 0x3a70ac, horizon: 0xd4e2ee, sun: 0xffe8c8, sunInt: 2.50, hemiSky: 0x9ec8f0, hemiGnd: 0x4b5c46, fog: 0.0025, overcast: 0.24, sunPos: [10, 24, -34], cloudTint: 0xf4f7fb, cloudOp: 0.93 },
+  sunset: { zenith: 0x264b80, horizon: 0xeb9e6d, sun: 0xffbf7a, sunInt: 2.65, hemiSky: 0x9ec4ef, hemiGnd: 0x5c4230, fog: 0.0028, overcast: 0.16, sunPos: [-12, 16, -38], cloudTint: 0xffd7ba, cloudOp: 0.91 },
+  overcast: { zenith: 0x536b84, horizon: 0xaab7c4, sun: 0xdce4ec, sunInt: 1.85, hemiSky: 0x9fb0c0, hemiGnd: 0x404a44, fog: 0.0036, overcast: 0.62, sunPos: [6, 26, -28], cloudTint: 0xc8d2dc, cloudOp: 0.95 },
+  storm: { zenith: 0x2d3c4d, horizon: 0x6b7c8e, sun: 0xb6c4d4, sunInt: 1.45, hemiSky: 0x778899, hemiGnd: 0x2c3438, fog: 0.0044, overcast: 0.85, sunPos: [-6, 22, -26], cloudTint: 0x8493a3, cloudOp: 0.96 }
+};
 
 function createSkyDomeMaterial() {
   return new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
-      uSunDir: { value: new THREE.Vector3(0.0, 0.14, -0.99).normalize() },
-      uTime: { value: 0 },
+      uZenith: { value: new THREE.Color(WEATHER_PRESETS.clear.zenith) },
+      uHorizon: { value: new THREE.Color(WEATHER_PRESETS.clear.horizon) },
+      uSunColor: { value: new THREE.Color(WEATHER_PRESETS.clear.sun) },
+      uSunDir: { value: new THREE.Vector3(0.32, 0.42, -0.85).normalize() },
+      uOvercast: { value: 0.08 }
     },
     vertexShader: `
       varying vec3 vWorldDir;
       void main() {
-        vWorldDir = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
-      uniform vec3 uSunDir;
-      uniform float uTime;
+      uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uSunColor;
+      uniform vec3 uSunDir; uniform float uOvercast;
       varying vec3 vWorldDir;
       void main() {
-        vec3 dir = normalize(vWorldDir + vec3(1e-5));
-        float h = clamp(dir.y, -0.2, 1.0);
-        vec3 zenith = vec3(0.05, 0.17, 0.42);
-        vec3 midSky = vec3(0.18, 0.46, 0.76);
-        vec3 horizon = vec3(0.98, 0.62, 0.34);
-
-        vec3 col = mix(horizon, midSky, smoothstep(-0.02, 0.26, h));
-        col = mix(col, zenith, smoothstep(0.22, 0.85, h));
-
-        float sunDot = max(0.0, dot(dir, uSunDir));
-        float sunGlow = pow(max(0.0001, sunDot), 9.0) * 0.62;
-        float sunDisc = smoothstep(0.9968, 0.9992, sunDot);
-        col += vec3(1.0, 0.78, 0.44) * sunGlow + vec3(1.0, 0.97, 0.88) * sunDisc * 1.35;
+        float h = clamp(vWorldDir.y, 0.0, 1.0);
+        vec3 col = mix(uHorizon, uZenith, pow(h, 0.56));
+        float sunDot = max(dot(normalize(vWorldDir), normalize(uSunDir)), 0.0);
+        float glowVis = 1.0 - uOvercast * 0.72;
+        col += uSunColor * pow(sunDot, 12.0) * 0.34 * glowVis;
+        col += vec3(1.0, 0.97, 0.9) * pow(sunDot, 240.0) * 1.15 * glowVis;
+        float haze = exp(-abs(vWorldDir.y) * 9.5);
+        col = mix(col, uHorizon, haze * 0.62);
         gl_FragColor = vec4(col, 1.0);
       }
-    `,
-    side: THREE.BackSide,
-    depthWrite: false,
+    `
   });
 }
 
 function createOceanShaderMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uScrollZ: { value: 0 },
       uTime: { value: 0 },
+      uDeep: { value: new THREE.Color(0x0b3552) },
+      uShallow: { value: new THREE.Color(0x1b6d8c) },
+      uSkyReflect: { value: new THREE.Color(0xa6cde8) },
+      uSunDir: { value: new THREE.Vector3(0.32, 0.42, -0.85).normalize() },
+      uOvercast: { value: 0.08 }
     },
     vertexShader: `
-      varying vec2 vWorldXZ;
+      uniform float uTime;
+      varying vec3 vWorldPos; varying vec2 vUv;
       void main() {
+        vUv = uv;
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldXZ = wp.xz;
+        float w1 = sin(wp.x * 0.24 + uTime * 1.4) * cos(wp.z * 0.20 + uTime * 1.1) * 0.16;
+        float w2 = sin((wp.x + wp.z) * 0.46 - uTime * 2.1) * 0.07;
+        wp.y += w1 + w2;
+        vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
-      uniform float uScrollZ;
-      uniform float uTime;
-      varying vec2 vWorldXZ;
-
-      float hash21(vec2 p) {
-        p = fract(p * vec2(127.1, 311.7));
-        p += dot(p, p + 34.23);
-        return fract(p.x * p.y);
-      }
-
+      uniform float uTime; uniform vec3 uDeep; uniform vec3 uShallow;
+      uniform vec3 uSkyReflect; uniform vec3 uSunDir; uniform float uOvercast;
+      varying vec3 vWorldPos; varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float noise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-          mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
-          f.y
-        );
+        vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                   mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
       }
-
+      float fbm(vec2 p) {
+        float v = 0.0; float a = 0.5;
+        for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+        return v;
+      }
       void main() {
-        vec2 p = vec2(vWorldXZ.x, vWorldXZ.y - uScrollZ);
-        float w1 = noise(p * 0.11 + vec2(uTime * 0.35, 0.0));
-        float w2 = noise(p * 0.27 - vec2(uTime * 0.18, uTime * 0.45));
-        float w3 = noise(p * 0.62 + vec2(0.0, uTime * 0.7));
-        float wave = w1 * 0.52 + w2 * 0.32 + w3 * 0.16;
-
-        // Rippling coastal turquoise shallow bands & glistening sunset reflection path
-        float distZ = clamp(-vWorldXZ.y / 250.0, 0.0, 1.0);
-        float sunCorridor = exp(-abs(vWorldXZ.x + sin(p.y * 0.03) * 3.5) * 0.055);
-        float crest = smoothstep(0.68, 0.88, wave);
-
-        vec3 seaDeep = vec3(0.04, 0.22, 0.44);
-        vec3 seaShallow = vec3(0.09, 0.46, 0.68);
-        vec3 sunShimmer = vec3(1.0, 0.72, 0.38) * pow(max(0.0001, wave), 2.8) * sunCorridor * 1.15;
-
-        vec3 col = mix(seaDeep, seaShallow, wave * 0.85) + vec3(0.24, 0.62, 0.82) * crest * 0.22 + sunShimmer;
-        vec3 horizonMist = vec3(0.95, 0.63, 0.38);
-        col = mix(col, horizonMist, smoothstep(0.38, 0.98, distZ));
+        vec2 wp = vWorldPos.xz * 0.14;
+        float n1 = fbm(wp + vec2(0.0, uTime * 0.36));
+        float n2 = fbm(wp * 2.1 - vec2(uTime * 0.15, uTime * 0.45));
+        float wave = n1 * 0.65 + n2 * 0.35;
+        vec3 base = mix(uDeep, uShallow, smoothstep(0.28, 0.78, wave));
+        vec3 N = normalize(vec3((n1 - 0.5) * 0.38, 1.0, (n2 - 0.5) * 0.38));
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.2);
+        vec3 col = mix(base, uSkyReflect, fresnel * 0.68);
+        vec3 H = normalize(normalize(uSunDir) + V);
+        float spec = pow(max(dot(N, H), 0.0), 86.0) * (1.0 - uOvercast * 0.72);
+        col += vec3(1.0, 0.94, 0.82) * spec * 1.1;
+        float foam = smoothstep(0.75, 0.91, wave) * (0.14 + uOvercast * 0.12);
+        col = mix(col, vec3(0.86, 0.94, 0.98), foam);
+        float dist = clamp(length(vWorldPos.xz) / 280.0, 0.0, 1.0);
+        col = mix(col, uSkyReflect, pow(dist, 1.65) * 0.78);
         gl_FragColor = vec4(col, 1.0);
       }
-    `,
-    depthWrite: true,
+    `
   });
 }
 
-function displaceRock(geo, freq, amp) {
+function displaceRidge(geo, sx, sy, sz, seed, peakBias = 1.0) {
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const n = 1 + amp * Math.sin(x * freq + y * 0.8) * Math.cos(z * freq - y * 0.6);
-    pos.setXYZ(i, x * n, y, z * n);
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const n1 = Math.sin(x * 0.34 + seed) * Math.cos(z * 0.31 - seed * 0.6);
+    const n2 = Math.sin((x + z) * 0.72 + seed * 1.7) * 0.42;
+    const hFactor = Math.max(0, y + 0.5);
+    const scale = 1.0 + (n1 * 0.24 + n2 * 0.16) * (0.45 + hFactor * 0.55);
+    const ridgeY = y > 0 ? y * peakBias * (1.0 + n1 * 0.22) : y;
+    pos.setXYZ(i, x * sx * scale, ridgeY * sy, z * sz * scale);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
-function buildOrganicIsland(mats, seedOffset) {
-  const island = new THREE.Group();
+function buildCoastalIsland(mats, sx, sy, sz, seed) {
+  const g = new THREE.Group();
+  const beachGeo = displaceRidge(new THREE.CylinderGeometry(0.98, 1.42, 0.36, 16, 2), sx * 1.2, 1.6, sz * 1.2, seed + 0.5, 1.0);
+  const beach = new THREE.Mesh(beachGeo, mats.sandBeach);
+  beach.position.y = 0.22;
+  g.add(beach);
 
-  const mainGeo = displaceRock(new THREE.CylinderGeometry(3.8, 10.5, 13, 20, 5), 0.35 + seedOffset * 0.04, 0.22);
-  const subGeo = displaceRock(new THREE.CylinderGeometry(1.6, 5.4, 11, 16, 4), 0.45, 0.2);
+  const mtnGeo = displaceRidge(new THREE.IcosahedronGeometry(1.0, 2), sx * 0.96, sy * 0.52, sz * 0.96, seed, 1.05);
+  const mtn = new THREE.Mesh(mtnGeo, mats.terrainCliff);
+  mtn.position.y = sy * 0.26;
+  g.add(mtn);
 
-  const mainPeak = new THREE.Mesh(mainGeo, mats.mesaRock);
-  mainPeak.position.y = 5.5;
-  mainPeak.receiveShadow = true;
-  island.add(mainPeak);
+  // Secondary lower shoulder ridge for natural terrain silhouette
+  const shGeo = displaceRidge(new THREE.IcosahedronGeometry(0.75, 2), sx * 0.72, sy * 0.38, sz * 0.72, seed + 2.3, 1.0);
+  const sh = new THREE.Mesh(shGeo, mats.terrainCliff);
+  sh.position.set(sx * 0.42, sy * 0.16, sz * 0.24);
+  g.add(sh);
 
-  const sidePeak = new THREE.Mesh(subGeo, mats.mesaRock);
-  sidePeak.position.set((seedOffset % 2 === 0 ? 1 : -1) * 4.2, 4.2, 2.4);
-  sidePeak.rotation.z = (seedOffset % 2 === 0 ? -0.14 : 0.14);
-  island.add(sidePeak);
-
-  // Subtle translucent turquoise-white surf ring around waterline
-  const surfGeo = new THREE.RingGeometry(9.6, 12.2, 28);
-  surfGeo.rotateX(-Math.PI / 2);
-  const surfMat = new THREE.MeshBasicMaterial({
-    color: 0xbcecff,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-  });
-  const surf = new THREE.Mesh(surfGeo, surfMat);
-  surf.position.y = 0.35;
-  island.add(surf);
-
-  return island;
+  // Coastal pine/scrub trees seated cleanly on lower terrace (no floating)
+  const treeCount = 10;
+  const trunkGeo = new THREE.CylinderGeometry(0.06, 0.1, 0.45, 5);
+  const crownGeo = new THREE.ConeGeometry(0.42, 1.1, 6);
+  const trunks = new THREE.InstancedMesh(trunkGeo, mats.concreteMat, treeCount);
+  const crowns = new THREE.InstancedMesh(crownGeo, mats.coastalForest, treeCount);
+  const dummy = new THREE.Object3D();
+  for (let i = 0; i < treeCount; i += 1) {
+    const ang = (i / treeCount) * Math.PI * 2 + seed;
+    const radX = sx * (0.64 + ((i * 37) % 10) * 0.025);
+    const radZ = sz * (0.64 + ((i * 53) % 10) * 0.025);
+    const tx = Math.cos(ang) * radX;
+    const tz = Math.sin(ang) * radZ;
+    const sc = 0.85 + ((i * 19) % 7) * 0.08;
+    dummy.position.set(tx, 0.52, tz);
+    dummy.scale.setScalar(sc);
+    dummy.rotation.set(0, ang, 0);
+    dummy.updateMatrix();
+    trunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(tx, 0.52 + 0.52 * sc, tz);
+    dummy.updateMatrix();
+    crowns.setMatrixAt(i, dummy.matrix);
+  }
+  trunks.instanceMatrix.needsUpdate = true;
+  crowns.instanceMatrix.needsUpdate = true;
+  g.add(trunks, crowns);
+  return g;
 }
 
-function buildNaturalSeaArch(mats) {
-  const arch = new THREE.Group();
-  const stoneArchGeo = displaceRock(new THREE.TorusGeometry(13.5, 2.6, 12, 26, Math.PI), 0.22, 0.18);
-  const rockBridge = new THREE.Mesh(stoneArchGeo, mats.mesaRock);
-  rockBridge.position.set(0, 2.0, 0);
-  arch.add(rockBridge);
+function buildAirbaseComplex(mats) {
+  const base = new THREE.Group();
+  // Grounded coastal peninsula foundation (top surface at y = 0.25)
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(28, 1.6, 72), mats.concreteMat);
+  pad.position.set(0, -0.55, 0);
+  base.add(pad);
 
-  const surfGeo = new THREE.RingGeometry(2.4, 4.2, 20);
-  surfGeo.rotateX(-Math.PI / 2);
-  const surfMat = new THREE.MeshBasicMaterial({ color: 0xbcecff, transparent: true, opacity: 0.32, depthWrite: false });
-  for (const s of [-13.5, 13.5]) {
-    const f = new THREE.Mesh(surfGeo, surfMat);
-    f.position.set(s, 0.35, 0);
-    arch.add(f);
+  const sandEdge = new THREE.Mesh(new THREE.BoxGeometry(31, 1.1, 75), mats.sandBeach);
+  sandEdge.position.set(0, -0.82, 0);
+  base.add(sandEdge);
+
+  // Main Runway (flush on top of pad at y = 0.265)
+  const runway = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.05, 66), mats.runwayMat);
+  runway.position.set(-5.2, 0.265, 0);
+  base.add(runway);
+
+  // Parallel Taxiway + Apron
+  const taxi = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.04, 56), mats.tarmacMat);
+  taxi.position.set(5.4, 0.26, 0);
+  base.add(taxi);
+
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(10.5, 0.04, 24), mats.tarmacMat);
+  apron.position.set(8.2, 0.26, -6);
+  base.add(apron);
+
+  // Two arched steel aircraft hangars seated flush on apron (y = 0.28)
+  const hangarBayMat = new THREE.MeshStandardMaterial({ color: 0x101419, roughness: 0.9, metalness: 0.1 });
+  for (let i = 0; i < 2; i += 1) {
+    const hg = new THREE.Group();
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 6.8, 12, 1, false, 0, Math.PI), mats.hangarSteel);
+    arch.rotation.z = Math.PI * 0.5;
+    arch.rotation.y = Math.PI * 0.5;
+    arch.position.y = 0.0;
+    hg.add(arch);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.5, 4.6), hangarBayMat);
+    door.position.set(-3.38, 1.25, 0);
+    hg.add(door);
+    hg.position.set(9.2, 0.28, -12 + i * 11);
+    base.add(hg);
   }
-  return arch;
+
+  // Control Tower + rotating radar dish
+  const tower = new THREE.Group();
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.25, 7.2, 8), mats.concreteMat);
+  shaft.position.y = 3.6;
+  tower.add(shaft);
+  const cab = new THREE.Mesh(new THREE.CylinderGeometry(1.65, 1.25, 1.45, 8), mats.canopyGlass);
+  cab.position.y = 7.75;
+  tower.add(cab);
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.85, 1.85, 0.28, 8), mats.hangarSteel);
+  roof.position.y = 8.6;
+  tower.add(roof);
+  const radarPivot = new THREE.Group();
+  radarPivot.position.y = 9.05;
+  const dish = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.36, 0.22), mats.serviceYellow);
+  radarPivot.add(dish);
+  tower.add(radarPivot);
+  tower.position.set(9.6, 0.28, 10.5);
+  base.add(tower);
+
+  // Twin Fuel Storage Tanks
+  for (let i = 0; i < 2; i += 1) {
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 2.8, 12), mats.hangarSteel);
+    tank.position.set(10.6, 1.68, 18 + i * 3.8);
+    base.add(tank);
+  }
+
+  // Windsock pole + animated cone
+  const wsPole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 6), mats.concreteMat);
+  wsPole.position.set(2.2, 1.88, -18);
+  base.add(wsPole);
+  const windsockPivot = new THREE.Group();
+  windsockPivot.position.set(2.2, 3.35, -18);
+  const sock = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.35, 8), mats.serviceYellow);
+  sock.rotation.z = -Math.PI * 0.5;
+  sock.position.x = 0.68;
+  windsockPivot.add(sock);
+  base.add(windsockPivot);
+
+  // Runway Edge Beacons (Instanced)
+  const beaconCount = 16;
+  const bGeo = new THREE.SphereGeometry(0.18, 6, 6);
+  const beacons = new THREE.InstancedMesh(bGeo, mats.beaconAmber, beaconCount);
+  const bd = new THREE.Object3D();
+  for (let i = 0; i < 8; i += 1) {
+    const bz = -28 + i * 8;
+    bd.position.set(-10.8, 0.42, bz);
+    bd.updateMatrix();
+    beacons.setMatrixAt(i * 2, bd.matrix);
+    bd.position.set(0.4, 0.42, bz);
+    bd.updateMatrix();
+    beacons.setMatrixAt(i * 2 + 1, bd.matrix);
+  }
+  beacons.instanceMatrix.needsUpdate = true;
+  base.add(beacons);
+
+  // Moving Service Fuel/Tow Trucks along taxiway
+  const trucks = [];
+  for (let i = 0; i < 2; i += 1) {
+    const tr = new THREE.Group();
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.55, 2.2), mats.serviceYellow);
+    chassis.position.y = 0.35;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.5, 0.72), mats.concreteMat);
+    cabin.position.set(0, 0.72, 0.55);
+    tr.add(chassis, cabin);
+    tr.position.set(5.4, 0.28, -16 + i * 24);
+    base.add(tr);
+    trucks.push({ mesh: tr, dir: i === 0 ? 1 : -1, z: -16 + i * 24 });
+  }
+
+  return { group: base, radarPivot, windsockPivot, trucks };
+}
+
+function buildNavalShip(mats, wakeMat, isCarrier = false) {
+  const g = new THREE.Group();
+  const hullLen = isCarrier ? 26 : 16;
+  const hullW = isCarrier ? 5.8 : 2.3;
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(hullW, 1.35, hullLen), mats.gantrySteel);
+  hull.position.y = 0.3;
+  g.add(hull);
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(hullW * 0.52, isCarrier ? 4.8 : 3.2, 4), mats.gantrySteel);
+  bow.rotation.x = Math.PI * 0.5;
+  bow.rotation.y = Math.PI * 0.25;
+  bow.position.set(0, 0.3, hullLen * 0.5 + (isCarrier ? 1.8 : 1.2));
+  g.add(bow);
+
+  let radar = null;
+  if (isCarrier) {
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.25, 28), mats.runwayMat);
+    deck.position.set(0.35, 1.05, 0);
+    g.add(deck);
+    const island = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.6, 5.2), mats.hangarSteel);
+    island.position.set(2.4, 2.35, -1.5);
+    g.add(island);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 2.1, 6), mats.gantrySteel);
+    mast.position.set(2.4, 4.4, -1.2);
+    g.add(mast);
+    radar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 0.18), mats.serviceYellow);
+    radar.position.set(2.4, 5.35, -1.2);
+    g.add(radar);
+  } else {
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.6, 3.6), mats.hangarSteel);
+    bridge.position.set(0, 1.65, -1.4);
+    g.add(bridge);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 2.2, 6), mats.gantrySteel);
+    mast.position.set(0, 3.3, -1.2);
+    g.add(mast);
+  }
+
+  const wake = new THREE.Mesh(new THREE.PlaneGeometry(hullW * 2.2, hullLen * 1.45), wakeMat);
+  wake.rotation.x = -Math.PI * 0.5;
+  wake.position.set(0, -0.35, -hullLen * 0.72);
+  g.add(wake);
+  return { group: g, radar };
 }
 
 export function buildCorridorWorld(library) {
   const { mats } = library;
   const group = new THREE.Group();
 
-  // 1. Sky dome
-  const skyGeo = new THREE.SphereGeometry(440, 32, 20);
   const skyMat = createSkyDomeMaterial();
-  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
-  group.add(skyMesh);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(480, 32, 20), skyMat);
+  group.add(skyDome);
 
-  // 2. Organic rolling sunlit ocean (y = -8)
-  const seaGeo = new THREE.PlaneGeometry(520, 520);
-  seaGeo.rotateX(-Math.PI / 2);
   const seaMat = createOceanShaderMaterial();
-  const seaMesh = new THREE.Mesh(seaGeo, seaMat);
-  seaMesh.position.set(0, -8, -180);
-  group.add(seaMesh);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(760, 760, 72, 72), seaMat);
+  sea.rotation.x = -Math.PI * 0.5;
+  sea.position.set(0, -8.0, -140);
+  group.add(sea);
 
-  // 3. Asymmetric coastal islands & natural rock sea-arches flanking corridor
-  const islands = [];
-  const spanZ = 300;
-  const islandCount = 20;
-  for (let i = 0; i < islandCount; i += 1) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const isArch = i % 7 === 0;
-    const obj = isArch ? buildNaturalSeaArch(mats) : buildOrganicIsland(mats, i);
-    const z = -270 + (i / islandCount) * spanZ;
-    const x = side * (32 + ((i * 11) % 24));
-    obj.position.set(x, -8.3, z);
-    const sc = 0.85 + (i % 4) * 0.28;
-    obj.scale.set(sc, sc * (0.9 + (i % 3) * 0.25), sc);
-    obj.rotation.y = (i * 0.85) + (isArch ? (side * 0.45) : 0);
-    group.add(obj);
-    islands.push(obj);
-  }
-
-  // 4. Sculpted stealth naval cruisers cruising below with wakes
-  const cruisers = [];
-  const shipShape = new THREE.Shape();
-  shipShape.moveTo(0, -10.5);
-  shipShape.quadraticCurveTo(1.4, -5.5, 2.2, 0.5);
-  shipShape.quadraticCurveTo(2.1, 6.2, 1.35, 9.2);
-  shipShape.lineTo(-1.35, 9.2);
-  shipShape.quadraticCurveTo(-2.1, 6.2, -2.2, 0.5);
-  shipShape.quadraticCurveTo(-1.4, -5.5, 0, -10.5);
-  const shipHullGeo = new THREE.ExtrudeGeometry(shipShape, { depth: 1.05, bevelEnabled: true, bevelThickness: 0.25, bevelSize: 0.22, bevelSegments: 3, curveSegments: 10 });
-  shipHullGeo.rotateX(Math.PI / 2);
-
-  const deckShape = new THREE.Shape();
-  deckShape.moveTo(0, -3.4);
-  deckShape.quadraticCurveTo(0.85, -1.5, 1.05, 1.8);
-  deckShape.lineTo(0.75, 3.6);
-  deckShape.lineTo(-0.75, 3.6);
-  deckShape.lineTo(-1.05, 1.8);
-  deckShape.quadraticCurveTo(-0.85, -1.5, 0, -3.4);
-  const deckGeo = new THREE.ExtrudeGeometry(deckShape, { depth: 1.15, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.16, bevelSegments: 2 });
-  deckGeo.rotateX(Math.PI / 2);
-
-  const mastGeo = new THREE.ConeGeometry(0.48, 2.5, 8);
-  const turretDomeGeo = new THREE.SphereGeometry(0.55, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55);
-  const wakeGeo = new THREE.PlaneGeometry(5.6, 13);
-  wakeGeo.rotateX(-Math.PI / 2);
-  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xbcecff, transparent: true, opacity: 0.26, depthWrite: false });
-
-  for (let i = 0; i < 3; i += 1) {
-    const cruiser = new THREE.Group();
-    const hull = new THREE.Mesh(shipHullGeo, mats.gantrySteel);
-    const deck = new THREE.Mesh(deckGeo, mats.gantrySteel);
-    deck.position.set(0, 1.15, 0.6);
-    const bridgeVisor = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.28, 1.2), mats.gildedBronze);
-    bridgeVisor.position.set(0, 1.25, -0.5);
-    const mast = new THREE.Mesh(mastGeo, mats.gildedBronze);
-    mast.position.set(0, 2.35, 1.3);
-    const turret = new THREE.Mesh(turretDomeGeo, mats.obsidianMetal);
-    turret.position.set(0, 0.35, -5.2);
-    const wake = new THREE.Mesh(wakeGeo, wakeMat);
-    wake.position.set(0, -0.45, 12.2);
-    cruiser.add(hull, deck, bridgeVisor, mast, turret, wake);
-    cruiser.position.set((i - 1) * 26, -7.25, -90 - i * 85);
-    group.add(cruiser);
-    cruisers.push(cruiser);
-  }
-
-  // 5. Soft multi-lobe volumetric cloud clusters (3 overlapping smooth puffs per cloud)
-  const cloudPuffGeo = new THREE.SphereGeometry(3.2, 16, 12);
-  cloudPuffGeo.scale(2.1, 0.58, 1.35);
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0e4,
-    emissive: 0x6b4b52,
-    emissiveIntensity: 0.26,
-    roughness: 0.96,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.56,
-    depthWrite: false,
+  // Coastal Mountain Islands (strictly outside |x| < 26 flight corridor)
+  const islandGroup = new THREE.Group();
+  const islandSpecs = [
+    [-48, -90, 18, 13, 24, 1.2], [52, -145, 22, 16, 28, 2.4],
+    [-60, -210, 26, 19, 32, 3.7], [62, -260, 24, 17, 30, 4.9],
+    [-46, -320, 20, 15, 26, 6.1], [54, -370, 25, 18, 30, 7.3]
+  ];
+  const islands = islandSpecs.map(([x, z, sx, sy, sz, seed]) => {
+    const isl = buildCoastalIsland(mats, sx, sy, sz, seed);
+    isl.position.set(x, -8.0, z);
+    islandGroup.add(isl);
+    return { mesh: isl, baseZ: z };
   });
-  const clusterCount = 16;
-  const puffsPerCluster = 3;
-  const cloudMesh = new THREE.InstancedMesh(cloudPuffGeo, cloudMat, clusterCount * puffsPerCluster);
+  group.add(islandGroup);
+
+  // Coastal Military Airbase Complex (flanking right side, z = -125, x = 38)
+  const airbase = buildAirbaseComplex(mats);
+  airbase.group.position.set(38, -7.75, -125);
+  group.add(airbase.group);
+
+  // Naval Task Force: 1 Aircraft Carrier + 2 Escort Cruisers
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xd4eaf7, transparent: true, opacity: 0.28, depthWrite: false });
+  const vessels = [];
+  const carrier = buildNavalShip(mats, wakeMat, true);
+  carrier.group.position.set(-22, -7.25, -155);
+  group.add(carrier.group);
+  vessels.push({ ...carrier, baseZ: -155, speed: 3.2 });
+
+  [[-32, -95], [24, -225]].forEach(([vx, vz], idx) => {
+    const ship = buildNavalShip(mats, wakeMat, false);
+    ship.group.position.set(vx, -7.35, vz);
+    group.add(ship.group);
+    vessels.push({ ...ship, baseZ: vz, speed: 4.5 + idx * 1.1 });
+  });
+
+  // Two Cloud Layers: High Cirrus + Mid Cumulus Clusters
+  const cirrusMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 0.96, metalness: 0.0, transparent: true, opacity: 0.34, depthWrite: false
+  });
+  const cirrusGeo = new THREE.IcosahedronGeometry(7.5, 1);
+  const cirrusMesh = new THREE.InstancedMesh(cirrusGeo, cirrusMat, 12);
+  cirrusMesh.frustumCulled = false;
+  const cd = new THREE.Object3D();
+  const cirrusData = [];
+  for (let i = 0; i < 12; i += 1) {
+    const cx = (i % 2 === 0 ? -1 : 1) * (25 + (i * 11) % 65);
+    const cy = 46 + (i % 3) * 4.5;
+    const cz = -40 - i * 32;
+    cirrusData.push({ x: cx, y: cy, z: cz, sx: 2.8 + (i % 4) * 0.6 });
+    cd.position.set(cx, cy, cz);
+    cd.rotation.set(0, (i % 5) * 0.25, 0);
+    cd.scale.set(cirrusData[i].sx, 0.16, 1.1);
+    cd.updateMatrix();
+    cirrusMesh.setMatrixAt(i, cd.matrix);
+  }
+  cirrusMesh.instanceMatrix.needsUpdate = true;
+  group.add(cirrusMesh);
+
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 0.95, metalness: 0.0, transparent: true, opacity: 0.90, depthWrite: false
+  });
+  const cloudPuffGeo = new THREE.IcosahedronGeometry(3.2, 1);
+  const CLUSTER_COUNT = 16;
+  const PUFFS_PER_CLUSTER = 3;
+  const cloudMesh = new THREE.InstancedMesh(cloudPuffGeo, cloudMat, CLUSTER_COUNT * PUFFS_PER_CLUSTER);
   cloudMesh.frustumCulled = false;
-  const clouds = [];
-  const dummy = new THREE.Object3D();
-  for (let i = 0; i < clusterCount; i += 1) {
-    const side = i % 2 === 0 ? -1 : 1;
-    clouds.push({
-      x: side * (16 + ((i * 17) % 44)),
-      y: 12.5 + ((i * 5) % 15),
-      z: -270 + (i / clusterCount) * 290,
-      scale: 0.85 + (i % 4) * 0.35,
-    });
+  const cloudClusters = [];
+  for (let i = 0; i < CLUSTER_COUNT; i += 1) {
+    const cx = (i % 2 === 0 ? -1 : 1) * (32 + ((i * 23) % 52));
+    const cy = 19 + (i % 4) * 5.2;
+    const cz = -30 - i * 24;
+    const puffs = [
+      { ox: 0, oy: 0, oz: 0, sx: 2.3, sy: 0.85, sz: 1.8 },
+      { ox: 2.4, oy: 0.35, oz: 0.7, sx: 1.7, sy: 0.75, sz: 1.4 },
+      { ox: -2.2, oy: -0.2, oz: -0.6, sx: 1.85, sy: 0.8, sz: 1.4 }
+    ];
+    cloudClusters.push({ x: cx, y: cy, z: cz, puffs });
   }
   group.add(cloudMesh);
 
-  let scrollDistance = 0;
+  let currentWeather = 'clear';
+  function setWeather(presetName) {
+    const p = WEATHER_PRESETS[presetName] || WEATHER_PRESETS.clear;
+    currentWeather = presetName;
+    skyMat.uniforms.uZenith.value.setHex(p.zenith);
+    skyMat.uniforms.uHorizon.value.setHex(p.horizon);
+    skyMat.uniforms.uSunColor.value.setHex(p.sun);
+    skyMat.uniforms.uSunDir.value.set(...p.sunPos).normalize();
+    skyMat.uniforms.uOvercast.value = p.overcast;
+    seaMat.uniforms.uSkyReflect.value.setHex(p.horizon);
+    seaMat.uniforms.uSunDir.value.set(...p.sunPos).normalize();
+    seaMat.uniforms.uOvercast.value = p.overcast;
+    cloudMat.color.setHex(p.cloudTint);
+    cloudMat.opacity = p.cloudOp;
+    cirrusMat.color.setHex(p.cloudTint);
+    cirrusMat.opacity = Math.max(0.22, p.cloudOp * 0.45);
+    return p;
+  }
 
   function update(dt, elapsed, forwardSpeed) {
-    const dz = forwardSpeed * dt;
-    scrollDistance += dz;
-    skyMat.uniforms.uTime.value = elapsed;
-    seaMat.uniforms.uScrollZ.value = scrollDistance;
+    const speed = Math.max(6, forwardSpeed || 34);
     seaMat.uniforms.uTime.value = elapsed;
 
-    for (const isl of islands) {
-      isl.position.z += dz;
-      if (isl.position.z > 30) isl.position.z -= spanZ;
+    // Recycle islands smoothly along Z corridor
+    for (let i = 0; i < islands.length; i += 1) {
+      const isl = islands[i];
+      isl.mesh.position.z += dt * speed * 0.28;
+      if (isl.mesh.position.z > 65) isl.mesh.position.z -= 390;
     }
 
-    for (let i = 0; i < cruisers.length; i += 1) {
-      const cr = cruisers[i];
-      cr.position.z += dz * 0.88;
-      if (cr.position.z > 24) cr.position.z -= 260;
-      cr.rotation.z = Math.sin(elapsed * 1.4 + i) * 0.045;
-      cr.rotation.x = Math.cos(elapsed * 1.1 + i) * 0.022;
+    // Recycle Airbase peninsula slowly so player flies over/past a believable base sector
+    airbase.group.position.z += dt * speed * 0.16;
+    if (airbase.group.position.z > 90) airbase.group.position.z = -310;
+    airbase.radarPivot.rotation.y += dt * 1.45;
+    airbase.windsockPivot.rotation.y = Math.sin(elapsed * 2.4) * 0.22;
+    for (let i = 0; i < airbase.trucks.length; i += 1) {
+      const tr = airbase.trucks[i];
+      tr.z += dt * 3.8 * tr.dir;
+      if (tr.z > 22) tr.dir = -1;
+      if (tr.z < -22) tr.dir = 1;
+      tr.mesh.position.z = tr.z;
     }
+
+    // Naval ships gentle wave pitch/roll + forward cruise
+    for (let i = 0; i < vessels.length; i += 1) {
+      const v = vessels[i];
+      v.group.position.z += dt * (speed * 0.22 - v.speed);
+      if (v.group.position.z > 65) v.group.position.z -= 320;
+      v.group.rotation.z = Math.sin(elapsed * 1.1 + i) * 0.018;
+      v.group.rotation.x = Math.cos(elapsed * 0.85 + i) * 0.012;
+      if (v.radar) v.radar.rotation.y += dt * 1.6;
+    }
+
+    // Drift cirrus & cumulus clouds
+    for (let i = 0; i < cirrusData.length; i += 1) {
+      const c = cirrusData[i];
+      c.z += dt * speed * 0.12;
+      if (c.z > 60) c.z -= 400;
+      cd.position.set(c.x, c.y, c.z);
+      cd.rotation.set(0, (i % 5) * 0.25, 0);
+      cd.scale.set(c.sx, 0.16, 1.1);
+      cd.updateMatrix();
+      cirrusMesh.setMatrixAt(i, cd.matrix);
+    }
+    cirrusMesh.instanceMatrix.needsUpdate = true;
 
     let idx = 0;
-    for (let i = 0; i < clusterCount; i += 1) {
-      const c = clouds[i];
-      c.z += dz * 0.78;
-      if (c.z > 28) c.z -= 290;
-      for (let k = 0; k < puffsPerCluster; k += 1) {
-        const offX = (k - 1) * 3.4 * c.scale;
-        const offY = (k === 1 ? 0.9 : -0.3) * c.scale;
-        const offZ = (k % 2 === 0 ? 1.5 : -1.2) * c.scale;
-        dummy.position.set(c.x + offX, c.y + offY, c.z + offZ);
-        dummy.rotation.set(0, (i + k) * 0.5, 0);
-        dummy.scale.setScalar(c.scale * (k === 1 ? 1.15 : 0.82));
-        dummy.updateMatrix();
-        cloudMesh.setMatrixAt(idx++, dummy.matrix);
+    for (let i = 0; i < cloudClusters.length; i += 1) {
+      const c = cloudClusters[i];
+      c.z += dt * speed * 0.24;
+      if (c.z > 65) c.z -= 400;
+      for (let j = 0; j < c.puffs.length; j += 1) {
+        const pf = c.puffs[j];
+        cd.position.set(c.x + pf.ox, c.y + pf.oy, c.z + pf.oz);
+        cd.rotation.set(0, i * 0.35, 0);
+        cd.scale.set(pf.sx, pf.sy, pf.sz);
+        cd.updateMatrix();
+        cloudMesh.setMatrixAt(idx, cd.matrix);
+        idx += 1;
       }
     }
     cloudMesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, update };
+  return { group, update, setWeather, getWeather: () => currentWeather };
 }

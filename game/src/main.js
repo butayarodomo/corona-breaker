@@ -50,6 +50,7 @@ let fallback2d = null;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PALETTE.skyZenith);
+scene.fog = new THREE.FogExp2(0xc2daf2, 0.0021);
 if (renderer) {
   scene.environment = createStudioEnvironment(renderer);
   scene.environmentIntensity = 1.05;
@@ -68,27 +69,45 @@ if (!renderer) {
   fallback2d = createFallbackRenderer2d(activeCanvas, camera);
 }
 
-// Sunlit golden-hour 3-point sky lighting rig
-const hemiLight = new THREE.HemisphereLight(0x9ad0ff, 0x704224, 1.05);
+// Natural military daylight / atmospheric 3-point lighting rig
+const hemiLight = new THREE.HemisphereLight(0xaad4ff, 0x4f6348, 1.08);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xffebd0, 2.6);
-sunLight.position.set(12, 26, -32);
+const sunLight = new THREE.DirectionalLight(0xfff3dc, 2.75);
+sunLight.position.set(14, 28, -32);
 scene.add(sunLight);
 
-const fillLight = new THREE.DirectionalLight(0x4ea8ff, 1.45);
+const fillLight = new THREE.DirectionalLight(0x6ea8e0, 1.25);
 fillLight.position.set(-18, 12, 24);
 scene.add(fillLight);
+
+const WEATHER_CYCLE = ['clear', 'partly', 'sunset', 'overcast', 'storm'];
+let activeWeather = '';
+function applyWeatherPreset(name) {
+  if (!name || name === activeWeather) return;
+  activeWeather = name;
+  const p = corridor.setWeather(name);
+  scene.background.setHex(p.zenith);
+  scene.fog.color.setHex(p.horizon);
+  scene.fog.density = p.fog;
+  sunLight.color.setHex(p.sun);
+  sunLight.intensity = p.sunInt;
+  sunLight.position.set(...p.sunPos);
+  hemiLight.color.setHex(p.hemiSky);
+  hemiLight.groundColor.setHex(p.hemiGnd);
+}
 
 const params = new URLSearchParams(window.location.search);
 const seedParam = Number(params.get('seed')) || 4207;
 const shotParam = params.get('shot');
 const inspectParam = params.get('inspect');
+const weatherOverride = params.get('weather');
 
 const rng = createSeededRandom(seedParam);
 const library = createMaterialLibrary(renderer);
 const corridor = buildCorridorWorld(library);
 scene.add(corridor.group);
+applyWeatherPreset(weatherOverride || 'clear');
 
 const vfx = createVfxPipeline(scene, library);
 const input = createInputController(activeCanvas);
@@ -179,6 +198,7 @@ if (inspectParam) {
   window.__shotReady = true;
 } else if (shotParam) {
   applyDeterministicShot(sim, scoring, vfx, shotParam);
+  if (!weatherOverride) applyWeatherPreset(WEATHER_CYCLE[Math.max(0, (sim.state.wave - 1) % WEATHER_CYCLE.length)]);
   hud.update(sim.state, scoring.state, audio.isMuted());
   for (let i = 0; i < 3; i += 1) {
     renderCurrentFrame();
@@ -194,6 +214,10 @@ if (inspectParam) {
       fpsEstimate = fpsEstimate * 0.9 + (1 / dt) * 0.1;
     }
     sim.update(dt);
+    if (!weatherOverride) {
+      const idx = Math.max(0, (sim.state.wave - 1) % WEATHER_CYCLE.length);
+      applyWeatherPreset(WEATHER_CYCLE[idx]);
+    }
     hud.update(sim.state, scoring.state, audio.isMuted());
     renderCurrentFrame();
   }

@@ -224,11 +224,12 @@ export function createCombatSimulation({
     rng.setSeed(4207);
     scoring.reset(false);
     player.x = 0;
-    player.y = 6.2;
+    player.y = startPlaying ? 3.2 : 6.2;
     player.vx = 0;
     player.vy = 0;
     player.bankTilt = 0;
-    player.pitchTilt = 0;
+    player.pitchTilt = startPlaying ? 0.18 : 0;
+    state.introTimer = startPlaying ? 0.95 : 0;
     player.rollTimer = 0;
     player.rollCooldown = 0;
     player.rollAngle = 0;
@@ -425,13 +426,14 @@ export function createCombatSimulation({
     for (let i = 0; i < count; i += 1) {
       const t = targets[i];
       const side = i % 2 === 0 ? -1 : 1;
+      const pylonX = side * (i < 2 ? 0.96 : 1.98);
       state.playerMissiles.push({
         isEnemy: false,
-        x: player.x + side * (1.2 + Math.floor(i / 2) * 0.45),
-        y: player.y - 0.35,
-        z: player.z - 1.2,
-        vx: side * (16 + i * 2.5),
-        vy: -4 + (i % 3) * 3,
+        x: player.x + pylonX,
+        y: player.y - 0.27,
+        z: player.z + 0.32,
+        vx: side * (14 + i * 2.2),
+        vy: -3.5 + (i % 3) * 1.8,
         vz: -95,
         targetKind: t.kind,
         targetId: t.id,
@@ -461,6 +463,10 @@ export function createCombatSimulation({
     }
 
     // 2. Jet flight steering, Afterburner, Barrel Roll
+    if (state.introTimer > 0) {
+      state.introTimer = Math.max(0, state.introTimer - dt);
+      player.y = THREE.MathUtils.lerp(player.y, 6.2, Math.min(1, dt * 3.0));
+    }
     player.invulnTimer = Math.max(0, player.invulnTimer - dt);
     player.rollCooldown = Math.max(0, player.rollCooldown - dt);
 
@@ -1094,17 +1100,18 @@ export function createCombatSimulation({
       });
     }
 
-    // Chase Camera behind jet + trauma shake + Afterburner FOV punch
-    state.trauma = Math.max(0, state.trauma - 1.7 * dt);
+    // Chase Camera behind jet + scramble climb ease + terrain/ocean clearance guard
+    state.trauma = Math.max(0, state.trauma - 1.9 * dt);
     state.fovPunch = Math.max(0, state.fovPunch - 16 * dt);
     const shake = state.trauma * state.trauma;
-    const shakeX = Math.sin(state.elapsed * 43) * 0.75 * shake;
-    const shakeY = Math.cos(state.elapsed * 37) * 0.55 * shake;
+    const shakeX = Math.sin(state.elapsed * 43) * 0.65 * shake;
+    const shakeY = Math.cos(state.elapsed * 37) * 0.45 * shake;
+    const introFrac = Math.max(0, (state.introTimer || 0) / 0.95);
 
     camTarget.set(
-      player.x * FLIGHT_CONFIG.cameraFollowFactor + shakeX,
-      player.y + FLIGHT_CONFIG.cameraOffsetY + shakeY,
-      FLIGHT_CONFIG.cameraZ,
+      player.x * FLIGHT_CONFIG.cameraFollowFactor + shakeX - 1.6 * introFrac,
+      Math.max(1.2, player.y + FLIGHT_CONFIG.cameraOffsetY + shakeY - 0.9 * introFrac),
+      FLIGHT_CONFIG.cameraZ + 2.2 * introFrac,
     );
     camera.position.lerp(camTarget, Math.min(1, dt * 10));
     camLookTarget.set(player.x * 0.62, player.y * 0.72 + 1.5, -52);
