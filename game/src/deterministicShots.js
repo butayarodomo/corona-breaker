@@ -126,7 +126,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.state.mach = 2.8;
     sim.state.aimNdcX = 0.04;
     sim.state.aimNdcY = 0.14;
-    sim.spawnWeaponPickup(-4.4, 7.2, -24);
+    sim.spawnWeaponPickup(-5.4, 6.8, -19);
 
     scoring.state.score = 62850;
     scoring.state.highScore = 74200;
@@ -176,10 +176,12 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       }
     }
 
-    // Enemy flak fire & mid-air explosion
+    // Enemy 20mm autocannon tracer burst & mid-air explosion
     sim.state.enemyBullets.push(
-      { x: 3.4, y: 7.4, z: -26, vx: -6, vy: -3, vz: 44, radius: 0.62, color: PALETTE.enemyAmber, sourceLabel: 'GUNSHIP CANNON', life: 2 },
-      { x: -4.2, y: 7.2, z: -22, vx: 4, vy: -2, vz: 44, radius: 0.62, color: PALETTE.enemyCoral, sourceLabel: 'VIPER CANNON', life: 2 },
+      { x: 3.4, y: 7.4, z: -26, vx: -10, vy: -4, vz: 62, radius: 0.48, color: 0xff9438, sourceLabel: 'GUNSHIP 20MM AUTOCANNON', life: 2 },
+      { x: 2.7, y: 7.1, z: -20, vx: -10, vy: -4, vz: 62, radius: 0.48, color: 0xff9438, sourceLabel: 'GUNSHIP 20MM AUTOCANNON', life: 2 },
+      { x: -4.2, y: 7.2, z: -24, vx: 8, vy: -3, vz: 64, radius: 0.48, color: 0xff6b24, sourceLabel: 'VIPER 20MM AUTOCANNON', life: 2 },
+      { x: -3.5, y: 6.9, z: -18, vx: 8, vy: -3, vz: 64, radius: 0.48, color: 0xff6b24, sourceLabel: 'VIPER 20MM AUTOCANNON', life: 2 },
     );
     vfx.spawnExplosion(-8.4, 8.6, -40, 26, PALETTE.shardGold, 6, 18, 1.6, 0.7);
     vfx.spawnExplosion(-8.4, 8.6, -40, 18, PALETTE.enemyCoral, 5, 15, 1.4, 0.6);
@@ -207,7 +209,7 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
     sim.spawnBoss({ name: 'ATLAS-IX AIRBORNE COMMAND FORTRESS', hp: 1550, turretHp: 220 });
     sim.state.boss.hp = 640;
     sim.state.boss.turrets[0].alive = false;
-    sim.state.boss.lanceTimer = 0.2;
+    sim.state.boss.lanceTimer = 0.18;
     sim.state.boss.lanceTx = -6.5;
     sim.state.boss.lanceTy = 6.2;
 
@@ -256,6 +258,14 @@ export function applyDeterministicShot(sim, scoring, vfx, shotName) {
       sourceLabel: 'ATLAS-IX HOMING MISSILE',
     });
     sim.state.missileWarning = true;
+    for (let k = 0; k < 4; k += 1) {
+      const t = 0.18 + k * 0.2;
+      sim.state.enemyBullets.push({
+        x: THREE.MathUtils.lerp(0, -6.5, t), y: THREE.MathUtils.lerp(9.9, 6.2, t), z: THREE.MathUtils.lerp(-82, 0, t),
+        vx: -8, vy: -4, vz: 68, radius: 0.54, color: 0xff7a22, sourceLabel: 'ATLAS-IX ROTARY CIWS', life: 2.0,
+      });
+    }
+    vfx.spawnSmoke(0, 9.9, -80, 0xd8dde4, 0.9, 0.5);
     vfx.spawnExplosion(-6.2, 10.2, -62, 32, PALETTE.enemyCoral, 6, 20, 1.7, 0.75);
 
     sim.update(0.016);

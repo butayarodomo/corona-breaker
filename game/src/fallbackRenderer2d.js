@@ -90,17 +90,19 @@ export function createFallbackRenderer2d(canvas, camera) {
     ctx.scale(dpr, dpr);
     drawSkyAndOcean(sim, elapsed);
 
-    // Beams
+    // Military laser sightlines & CIWS tracer streams
     for (const b of sim.state.beams) {
       projectToScreen(b.x, b.y, b.z, ptA);
       projectToScreen(b.tx, b.ty, b.tz, ptB);
       if (ptA.z > 1 && ptB.z > 1) continue;
-      ctx.strokeStyle = hexCss(b.color, b.firing ? 0.9 : 0.45);
-      ctx.lineWidth = b.firing ? 10 : 4;
-      ctx.beginPath();
-      ctx.moveTo(ptA.x, ptA.y);
-      ctx.lineTo(ptB.x, ptB.y);
-      ctx.stroke();
+      ctx.strokeStyle = b.firing ? 'rgba(255,122,34,0.72)' : 'rgba(255,59,47,0.55)';
+      ctx.lineWidth = b.firing ? 5 : 1.5;
+      ctx.beginPath(); ctx.moveTo(ptA.x, ptA.y); ctx.lineTo(ptB.x, ptB.y); ctx.stroke();
+      if (b.firing) {
+        ctx.strokeStyle = 'rgba(255,244,210,0.92)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(ptA.x, ptA.y); ctx.lineTo(ptB.x, ptB.y); ctx.stroke();
+      }
     }
 
     // Realistic ATLAS-IX Heavy Transport Boss Silhouette & CIWS Turrets
@@ -189,44 +191,44 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.restore();
     }
 
-    // Weapon Upgrade Pods
+    // Airborne Parachute Ordnance Drop Pods
     for (const pk of sim.state.pickups) {
       projectToScreen(pk.x, pk.y, pk.z, ptA);
       if (ptA.z > 1) continue;
-      const r = Math.max(7, 13 * ptA.scale);
+      const r = Math.max(8, 15 * ptA.scale);
       ctx.save();
       ctx.translate(ptA.x, ptA.y);
-      ctx.rotate(elapsed * 2.4 + pk.phase);
-      ctx.strokeStyle = hexCss(PALETTE.lockEmerald);
-      ctx.fillStyle = hexCss(PALETTE.pickupGold);
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -r);
-      ctx.lineTo(r, 0);
-      ctx.lineTo(0, r);
-      ctx.lineTo(-r, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      ctx.rotate(Math.sin(elapsed * 2.6 + pk.phase) * 0.16);
+      ctx.strokeStyle = '#3b4248';
+      ctx.lineWidth = 1.4;
+      for (const lx of [-r * 0.85, 0, r * 0.85]) {
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(lx, -r * 1.15); ctx.stroke();
+      }
+      ctx.fillStyle = '#dbe2d6';
+      ctx.beginPath(); ctx.arc(0, -r * 1.15, r * 0.95, Math.PI, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#4b5c43';
+      ctx.fillRect(-r * 0.72, -r * 0.2, r * 1.44, r * 0.44);
+      ctx.fillStyle = '#5eff9a';
+      ctx.beginPath(); ctx.arc(0, -r * 0.28, Math.max(2, r * 0.14), 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
-    // Player & Enemy Missiles (no per-frame spread allocation)
+    // Two-Part Missiles (fuselage + exhaust flame)
     for (const m of sim.state.playerMissiles) {
       projectToScreen(m.x, m.y, m.z, ptA);
       if (ptA.z > 1) continue;
-      ctx.fillStyle = hexCss(PALETTE.shardGold);
-      ctx.beginPath();
-      ctx.arc(ptA.x, ptA.y, 5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = '#dde3ea';
+      ctx.beginPath(); ctx.arc(ptA.x, ptA.y, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffa638';
+      ctx.beginPath(); ctx.arc(ptA.x, ptA.y + 3, 2.8, 0, Math.PI * 2); ctx.fill();
     }
     for (const m of sim.state.enemyMissiles) {
       projectToScreen(m.x, m.y, m.z, ptA);
       if (ptA.z > 1) continue;
-      ctx.fillStyle = hexCss(PALETTE.enemyCoral);
-      ctx.beginPath();
-      ctx.arc(ptA.x, ptA.y, 6, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillStyle = '#535c66';
+      ctx.beginPath(); ctx.arc(ptA.x, ptA.y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff8830';
+      ctx.beginPath(); ctx.arc(ptA.x, ptA.y - 3, 3.2, 0, Math.PI * 2); ctx.fill();
     }
 
     // Player Vulcan bolts (tinted & scaled per weapon tier)
@@ -242,18 +244,17 @@ export function createFallbackRenderer2d(canvas, camera) {
       ctx.stroke();
     }
 
-    // Enemy Flak Bullets
+    // Velocity-Aligned Enemy Autocannon Tracers
     for (const b of sim.state.enemyBullets) {
       projectToScreen(b.x, b.y, b.z, ptA);
       if (ptA.z > 1) continue;
-      ctx.fillStyle = '#090710';
-      ctx.beginPath();
-      ctx.arc(ptA.x, ptA.y, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = hexCss(b.color);
-      ctx.beginPath();
-      ctx.arc(ptA.x, ptA.y, 5.5, 0, Math.PI * 2);
-      ctx.fill();
+      projectToScreen(b.x - b.vx * 0.04, b.y - b.vy * 0.04, b.z - b.vz * 0.04, ptB);
+      ctx.strokeStyle = 'rgba(255,107,34,0.68)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(ptA.x, ptA.y); ctx.lineTo(ptB.x, ptB.y); ctx.stroke();
+      ctx.strokeStyle = '#fff3cc';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ptA.x, ptA.y); ctx.lineTo(ptB.x, ptB.y); ctx.stroke();
     }
 
     // Tactical Ghost Grey twin-tail Chase Silhouette (from behind!)

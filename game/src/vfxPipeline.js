@@ -114,47 +114,67 @@ export function createVfxPipeline(scene) {
   vulcanMesh.count = 0;
   root.add(vulcanMesh);
 
-  // 1b. Tactical Ordnance Upgrade Supply Pods
-  const pickupCoreGeo = new THREE.BoxGeometry(1.15, 0.68, 0.76);
-  const pickupCoreMat = new THREE.MeshStandardMaterial({ color: 0xb89638, roughness: 0.5, metalness: 0.35 });
-  const pickupCoreMesh = new THREE.InstancedMesh(pickupCoreGeo, pickupCoreMat, MAX_PICKUPS);
-  pickupCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  pickupCoreMesh.frustumCulled = false;
-  pickupCoreMesh.count = 0;
+  // 1b. Airborne Tactical Parachute Ordnance Drop Pods
+  const pickupChuteGeo = new THREE.SphereGeometry(1.18, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.48);
+  const pickupChuteMat = new THREE.MeshStandardMaterial({ color: 0xdbe2d6, roughness: 0.9, metalness: 0.02, side: THREE.DoubleSide });
+  const pickupChuteMesh = new THREE.InstancedMesh(pickupChuteGeo, pickupChuteMat, MAX_PICKUPS);
+  const pickupRigGeo = new THREE.ConeGeometry(1.06, 1.15, 6, 1, true);
+  pickupRigGeo.rotateX(Math.PI);
+  const pickupRigMat = new THREE.MeshBasicMaterial({ color: 0x3b4248, wireframe: true, transparent: true, opacity: 0.72 });
+  const pickupRigMesh = new THREE.InstancedMesh(pickupRigGeo, pickupRigMat, MAX_PICKUPS);
+  const pickupPodGeo = new THREE.CylinderGeometry(0.32, 0.32, 1.48, 10);
+  pickupPodGeo.rotateX(Math.PI / 2);
+  const pickupPodMat = new THREE.MeshStandardMaterial({ color: 0x4b5c43, roughness: 0.56, metalness: 0.34 });
+  const pickupPodMesh = new THREE.InstancedMesh(pickupPodGeo, pickupPodMat, MAX_PICKUPS);
+  const pickupBeaconGeo = new THREE.SphereGeometry(0.14, 8, 8);
+  const pickupBeaconMat = new THREE.MeshBasicMaterial({ color: 0x5eff9a });
+  const pickupBeaconMesh = new THREE.InstancedMesh(pickupBeaconGeo, pickupBeaconMat, MAX_PICKUPS);
+  for (const m of [pickupChuteMesh, pickupRigMesh, pickupPodMesh, pickupBeaconMesh]) {
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    m.frustumCulled = false;
+    m.count = 0;
+  }
+  root.add(pickupChuteMesh, pickupRigMesh, pickupPodMesh, pickupBeaconMesh);
 
-  const pickupRingGeo = new THREE.TorusGeometry(1.08, 0.08, 8, 24);
-  const pickupRingMat = new THREE.MeshBasicMaterial({ color: PALETTE.lockEmerald });
-  const pickupRingMesh = new THREE.InstancedMesh(pickupRingGeo, pickupRingMat, MAX_PICKUPS);
-  pickupRingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  pickupRingMesh.frustumCulled = false;
-  pickupRingMesh.count = 0;
-  root.add(pickupCoreMesh, pickupRingMesh);
+  // 2. Two-Part Tactical Missiles + Rocket Motor Exhaust Plume
+  const missileBodyGeo = new THREE.CylinderGeometry(0.1, 0.13, 1.95, 8);
+  missileBodyGeo.rotateX(-Math.PI / 2);
+  const missileBodyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.25 });
+  const missileBodyMesh = new THREE.InstancedMesh(missileBodyGeo, missileBodyMat, MAX_MISSILES);
+  missileBodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  missileBodyMesh.frustumCulled = false;
+  missileBodyMesh.count = 0;
+  const missileFlameGeo = new THREE.ConeGeometry(0.15, 0.95, 7);
+  missileFlameGeo.rotateX(Math.PI / 2);
+  missileFlameGeo.translate(0, 0, 1.38);
+  const missileFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xffa638, transparent: true, opacity: 0.86, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const missileFlameMesh = new THREE.InstancedMesh(missileFlameGeo, missileFlameMat, MAX_MISSILES);
+  missileFlameMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  missileFlameMesh.frustumCulled = false;
+  missileFlameMesh.count = 0;
+  root.add(missileBodyMesh, missileFlameMesh);
 
-  // 2. Sculpted Homing Missiles
-  const missileGeo = new THREE.ConeGeometry(0.26, 2.0, 12);
-  missileGeo.rotateX(-Math.PI / 2);
-  const missileMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const missileMesh = new THREE.InstancedMesh(missileGeo, missileMat, MAX_MISSILES);
-  missileMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  missileMesh.frustumCulled = false;
-  missileMesh.count = 0;
-  root.add(missileMesh);
-
-  // 3. High-contrast Enemy Flak Bullets
-  const bulletCoreGeo = new THREE.OctahedronGeometry(0.42, 1);
-  const bulletCoreMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  // 3. Velocity-Aligned Enemy 20mm/30mm Autocannon Tracers
+  const bulletCoreGeo = new THREE.CylinderGeometry(0.055, 0.075, 2.8, 6);
+  bulletCoreGeo.rotateX(Math.PI / 2);
+  const bulletCoreMat = new THREE.MeshBasicMaterial({ color: 0xfff3cc });
   const bulletCoreMesh = new THREE.InstancedMesh(bulletCoreGeo, bulletCoreMat, MAX_ENEMY_BULLETS);
   bulletCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   bulletCoreMesh.frustumCulled = false;
   bulletCoreMesh.count = 0;
 
-  const bulletRimGeo = new THREE.RingGeometry(0.46, 0.72, 18);
-  const bulletRimMat = new THREE.MeshBasicMaterial({ color: 0x0a0712, side: THREE.DoubleSide });
-  const bulletRimMesh = new THREE.InstancedMesh(bulletRimGeo, bulletRimMat, MAX_ENEMY_BULLETS);
-  bulletRimMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-  bulletRimMesh.frustumCulled = false;
-  bulletRimMesh.count = 0;
-  root.add(bulletRimMesh, bulletCoreMesh);
+  const bulletGlowGeo = new THREE.CylinderGeometry(0.14, 0.17, 3.6, 6);
+  bulletGlowGeo.rotateX(Math.PI / 2);
+  const bulletGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xff6b22, transparent: true, opacity: 0.44, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const bulletGlowMesh = new THREE.InstancedMesh(bulletGlowGeo, bulletGlowMat, MAX_ENEMY_BULLETS);
+  bulletGlowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  bulletGlowMesh.frustumCulled = false;
+  bulletGlowMesh.count = 0;
+  root.add(bulletGlowMesh, bulletCoreMesh);
 
   // 4. Soft Textured Smoke Trail Puffs (billboarded radial vapor planes)
   const smokeTex = createSoftSmokeTexture();
@@ -327,89 +347,73 @@ export function createVfxPipeline(scene) {
     vulcanMesh.instanceMatrix.needsUpdate = true;
     if (vulcanMesh.instanceColor) vulcanMesh.instanceColor.needsUpdate = true;
 
-    // Weapon Upgrade Pods
+    // Parachute Ordnance Drop Pods
     const pickups = state.pickups || [];
     const pCount = Math.min(pickups.length, MAX_PICKUPS);
-    pickupCoreMesh.count = pCount;
-    pickupRingMesh.count = pCount;
+    pickupChuteMesh.count = pickupRigMesh.count = pickupPodMesh.count = pickupBeaconMesh.count = pCount;
     for (let i = 0; i < pCount; i += 1) {
       const pk = pickups[i];
-      const pulse = 1 + Math.sin(elapsed * 8 + pk.phase) * 0.14;
-      dummy.position.set(pk.x, pk.y, pk.z);
-      dummy.rotation.set(elapsed * 2.2, elapsed * 3.4, 0);
-      dummy.scale.setScalar(pulse);
-      dummy.updateMatrix();
-      pickupCoreMesh.setMatrixAt(i, dummy.matrix);
-      dummy.rotation.set(elapsed * 3.1, -elapsed * 2.5, elapsed * 1.4);
-      dummy.scale.setScalar(pulse * 1.06);
-      dummy.updateMatrix();
-      pickupRingMesh.setMatrixAt(i, dummy.matrix);
+      const sway = Math.sin(elapsed * 2.6 + pk.phase) * 0.16;
+      const yaw = elapsed * 0.6 + pk.phase;
+      const sx = Math.sin(sway), cy = Math.cos(sway);
+      dummy.rotation.set(0, yaw, sway);
+      dummy.scale.setScalar(1.0);
+      dummy.position.set(pk.x, pk.y, pk.z); dummy.updateMatrix(); pickupPodMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(pk.x - sx * 0.85, pk.y + cy * 0.85, pk.z); dummy.updateMatrix(); pickupRigMesh.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(pk.x - sx * 1.18, pk.y + cy * 1.18, pk.z); dummy.updateMatrix(); pickupChuteMesh.setMatrixAt(i, dummy.matrix);
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(pk.x - sx * 0.36, pk.y + cy * 0.36, pk.z);
+      dummy.scale.setScalar(0.75 + 0.55 * Math.max(0, Math.sin(elapsed * 10 + pk.phase)));
+      dummy.updateMatrix(); pickupBeaconMesh.setMatrixAt(i, dummy.matrix);
     }
-    pickupCoreMesh.instanceMatrix.needsUpdate = true;
-    pickupRingMesh.instanceMatrix.needsUpdate = true;
+    pickupChuteMesh.instanceMatrix.needsUpdate = pickupRigMesh.instanceMatrix.needsUpdate = true;
+    pickupPodMesh.instanceMatrix.needsUpdate = pickupBeaconMesh.instanceMatrix.needsUpdate = true;
 
-    // Homing missiles
+    // Two-Part Homing Missiles
     const pm = state.playerMissiles;
     const em = state.enemyMissiles;
     let mCount = 0;
-    for (let i = 0; i < pm.length && mCount < MAX_MISSILES; i += 1) {
-      const m = pm[i];
+    const pushMissile = (m, tint, sc, idx) => {
       dummy.position.set(m.x, m.y, m.z);
       dirVec.set(m.vx, m.vy, m.vz);
       if (dirVec.lengthSq() > 0.001) {
         dirVec.normalize();
         dummy.quaternion.setFromUnitVectors(upVec, dirVec);
       }
-      dummy.scale.setScalar(1.0);
+      dummy.scale.setScalar(sc);
       dummy.updateMatrix();
-      missileMesh.setMatrixAt(mCount, dummy.matrix);
-      tempColor.setHex(PALETTE.shardGold);
-      missileMesh.setColorAt(mCount, tempColor);
-      mCount += 1;
-    }
-    for (let i = 0; i < em.length && mCount < MAX_MISSILES; i += 1) {
-      const m = em[i];
-      dummy.position.set(m.x, m.y, m.z);
-      dirVec.set(m.vx, m.vy, m.vz);
-      if (dirVec.lengthSq() > 0.001) {
-        dirVec.normalize();
-        dummy.quaternion.setFromUnitVectors(upVec, dirVec);
-      }
-      dummy.scale.setScalar(1.18);
+      missileBodyMesh.setMatrixAt(mCount, dummy.matrix);
+      tempColor.setHex(tint);
+      missileBodyMesh.setColorAt(mCount, tempColor);
+      dummy.scale.set(sc, sc, sc * (0.85 + Math.sin(elapsed * 40 + idx) * 0.25));
       dummy.updateMatrix();
-      missileMesh.setMatrixAt(mCount, dummy.matrix);
-      tempColor.setHex(PALETTE.enemyCoral);
-      missileMesh.setColorAt(mCount, tempColor);
+      missileFlameMesh.setMatrixAt(mCount, dummy.matrix);
       mCount += 1;
-    }
-    missileMesh.count = mCount;
-    missileMesh.instanceMatrix.needsUpdate = true;
-    if (missileMesh.instanceColor) missileMesh.instanceColor.needsUpdate = true;
+    };
+    for (let i = 0; i < pm.length && mCount < MAX_MISSILES; i += 1) pushMissile(pm[i], 0xdde3ea, 1.0, i);
+    for (let i = 0; i < em.length && mCount < MAX_MISSILES; i += 1) pushMissile(em[i], 0x535c66, 1.18, i + 20);
+    missileBodyMesh.count = missileFlameMesh.count = mCount;
+    missileBodyMesh.instanceMatrix.needsUpdate = missileFlameMesh.instanceMatrix.needsUpdate = true;
+    if (missileBodyMesh.instanceColor) missileBodyMesh.instanceColor.needsUpdate = true;
 
-    // Enemy Flak Bullets
+    // Velocity-Aligned Enemy Autocannon Tracers
     const bullets = state.enemyBullets;
-    bulletCoreMesh.count = Math.min(bullets.length, MAX_ENEMY_BULLETS);
-    bulletRimMesh.count = bulletCoreMesh.count;
+    bulletCoreMesh.count = bulletGlowMesh.count = Math.min(bullets.length, MAX_ENEMY_BULLETS);
     for (let i = 0; i < bulletCoreMesh.count; i += 1) {
       const b = bullets[i];
-      const pulse = 1 + Math.sin(elapsed * 14 + i) * 0.1;
+      const sc = Math.max(0.75, (b.radius || 0.56) / 0.56);
       dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(elapsed * 3 + i, elapsed * 4, 0);
-      dummy.scale.setScalar((b.radius / 0.48) * pulse);
+      dirVec.set(b.vx, b.vy, b.vz);
+      if (dirVec.lengthSq() > 0.001) {
+        dirVec.normalize();
+        dummy.quaternion.setFromUnitVectors(upVec, dirVec);
+      }
+      dummy.scale.setScalar(sc);
       dummy.updateMatrix();
       bulletCoreMesh.setMatrixAt(i, dummy.matrix);
-      tempColor.setHex(b.color);
-      bulletCoreMesh.setColorAt(i, tempColor);
-
-      dummy.position.set(b.x, b.y, b.z + 0.08);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar((b.radius / 0.45) * 1.15);
-      dummy.updateMatrix();
-      bulletRimMesh.setMatrixAt(i, dummy.matrix);
+      bulletGlowMesh.setMatrixAt(i, dummy.matrix);
     }
-    bulletCoreMesh.instanceMatrix.needsUpdate = true;
-    if (bulletCoreMesh.instanceColor) bulletCoreMesh.instanceColor.needsUpdate = true;
-    bulletRimMesh.instanceMatrix.needsUpdate = true;
+    bulletCoreMesh.instanceMatrix.needsUpdate = bulletGlowMesh.instanceMatrix.needsUpdate = true;
 
     // Soft textured vapor smoke puffs
     let activeSmoke = 0;
@@ -483,7 +487,7 @@ export function createVfxPipeline(scene) {
     }
     speedMesh.instanceMatrix.needsUpdate = true;
 
-    // Layered plasma beams
+    // Military laser designator sightlines & CIWS ballistic tracer streams
     const activeBeams = state.beams || [];
     for (let i = 0; i < MAX_BEAMS; i += 1) {
       const bm = beams[i];
@@ -495,11 +499,12 @@ export function createVfxPipeline(scene) {
         const len = Math.max(1, dirVec.length());
         dirVec.normalize();
         bm.group.quaternion.setFromUnitVectors(zPlusVec, dirVec);
-        const r = b.firing ? b.width * 1.9 : b.width * 0.5;
+        const r = b.firing ? Math.min(0.32, (b.width || 0.5) * 0.34) : 0.045;
         bm.sheath.scale.set(r, r, len);
-        bm.core.scale.set(r * 0.42, r * 0.42, len);
-        bm.sheathMat.color.setHex(b.color);
-        bm.sheathMat.opacity = b.firing ? 0.65 : 0.35 + Math.abs(Math.sin(elapsed * 24)) * 0.35;
+        bm.core.scale.set(r * 0.44, r * 0.44, len);
+        bm.sheathMat.color.setHex(b.firing ? 0xff7a22 : 0xff3b2f);
+        bm.sheathMat.opacity = b.firing ? 0.56 : 0.34 + Math.abs(Math.sin(elapsed * 18)) * 0.3;
+        bm.coreMat.color.setHex(0xfff4d2);
         bm.core.visible = b.firing;
       } else {
         bm.group.visible = false;
@@ -508,32 +513,21 @@ export function createVfxPipeline(scene) {
   }
 
   function dispose() {
-    ribbonL.dispose();
-    ribbonR.dispose();
-    vulcanGeo.dispose();
-    vulcanMat.dispose();
-    pickupCoreGeo.dispose();
-    pickupCoreMat.dispose();
-    pickupRingGeo.dispose();
-    pickupRingMat.dispose();
-    missileGeo.dispose();
-    missileMat.dispose();
-    bulletCoreGeo.dispose();
-    bulletCoreMat.dispose();
-    bulletRimGeo.dispose();
-    bulletRimMat.dispose();
-    smokeTex.dispose();
-    smokeGeo.dispose();
-    smokeMat.dispose();
-    sparkGeo.dispose();
-    sparkMat.dispose();
-    speedGeo.dispose();
-    speedMat.dispose();
+    ribbonL.dispose(); ribbonR.dispose();
+    vulcanGeo.dispose(); vulcanMat.dispose();
+    pickupChuteGeo.dispose(); pickupChuteMat.dispose();
+    pickupRigGeo.dispose(); pickupRigMat.dispose();
+    pickupPodGeo.dispose(); pickupPodMat.dispose();
+    pickupBeaconGeo.dispose(); pickupBeaconMat.dispose();
+    missileBodyGeo.dispose(); missileBodyMat.dispose();
+    missileFlameGeo.dispose(); missileFlameMat.dispose();
+    bulletCoreGeo.dispose(); bulletCoreMat.dispose();
+    bulletGlowGeo.dispose(); bulletGlowMat.dispose();
+    smokeTex.dispose(); smokeGeo.dispose(); smokeMat.dispose();
+    sparkGeo.dispose(); sparkMat.dispose();
+    speedGeo.dispose(); speedMat.dispose();
     beamGeo.dispose();
-    for (const bm of beams) {
-      bm.sheathMat.dispose();
-      bm.coreMat.dispose();
-    }
+    for (const bm of beams) { bm.sheathMat.dispose(); bm.coreMat.dispose(); }
   }
 
   return { root, spawnSmoke, spawnExplosion, reset, update, dispose };

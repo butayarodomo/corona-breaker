@@ -740,69 +740,54 @@ export function createCombatSimulation({
 
       // Firing when in visible forward corridor (-110..-14)
       if (e.z > -110 && e.z < -14) {
+        if (e.burstLeft > 0) {
+          e.burstCd -= dt;
+          if (e.burstCd <= 0) {
+            e.burstCd = 0.07;
+            e.burstLeft -= 1;
+            const dx = player.x - e.x, dy = player.y - e.y, dz = player.z - e.z;
+            const dist = Math.hypot(dx, dy, dz) || 1;
+            const spd = e.type === 'gunship' ? 62 : 66;
+            const spr = (e.burstLeft % 2 === 0 ? 1 : -1) * (e.type === 'gunship' ? 2.2 : 1.1);
+            vfx.spawnSmoke(e.x, e.y, e.z + 1.4, 0xd8dce2, 0.36, 0.25);
+            state.enemyBullets.push({
+              x: e.x, y: e.y, z: e.z + 1.4,
+              vx: ((dx + spr) / dist) * spd, vy: (dy / dist) * spd, vz: (dz / dist) * spd,
+              radius: 0.48, color: e.type === 'gunship' ? 0xff9438 : 0xff6b24,
+              sourceLabel: `${e.type.toUpperCase()} 20MM AUTOCANNON`, life: 3.2,
+            });
+          }
+        }
         e.fireTimer -= dt;
         if (e.type === 'sniper' && e.fireTimer <= 0.95 && e.fireTimer > 0) {
-          if (e.lockX === undefined || e.lockX === null) {
-            e.lockX = player.x;
-            e.lockY = player.y;
-          }
+          if (e.lockX === undefined || e.lockX === null) { e.lockX = player.x; e.lockY = player.y; }
           e.chargeProgress = 1 - e.fireTimer;
           const firing = e.fireTimer < 0.16;
-          state.beams.push({
-            x: e.x,
-            y: e.y,
-            z: e.z,
-            tx: e.lockX,
-            ty: e.lockY,
-            tz: player.z,
-            width: 0.48,
-            color: PALETTE.enemyLime,
-            firing,
-          });
-          if (firing && Math.hypot(player.x - e.lockX, player.y - e.lockY) < 1.9) {
-            damagePlayer('SNIPER RAILBEAM IMPACT');
-            if (state.mode !== 'playing') return;
+          state.beams.push({ x: e.x, y: e.y, z: e.z, tx: e.lockX, ty: e.lockY, tz: player.z, width: 0.45, color: 0xff4433, firing });
+          if (firing) {
+            vfx.spawnSmoke(e.x, e.y, e.z + 1.4, 0xdce0e6, 0.42, 0.26);
+            if (Math.hypot(player.x - e.lockX, player.y - e.lockY) < 1.9) {
+              damagePlayer('RAFALE 30MM CANNON');
+              if (state.mode !== 'playing') return;
+            }
           }
         } else if (e.fireTimer <= 0) {
           e.fireTimer = e.fireInterval;
           e.chargeProgress = 0;
-          e.lockX = null;
-          e.lockY = null;
-          const dx = player.x - e.x;
-          const dy = player.y - e.y;
-          const dz = player.z - e.z;
+          e.lockX = e.lockY = null;
+          const dx = player.x - e.x, dy = player.y - e.y, dz = player.z - e.z;
           const dist = Math.hypot(dx, dy, dz) || 1;
           if (e.type === 'bomber') {
+            const px = e.x + ((Math.round(state.elapsed * 2) % 2 === 0) ? -2.4 : 2.4);
+            vfx.spawnSmoke(px, e.y - 0.5, e.z + 1.5, 0xe0e4ea, 0.55, 0.35);
             state.enemyMissiles.push({
-              isEnemy: true,
-              x: e.x,
-              y: e.y,
-              z: e.z + 1.5,
-              vx: (dx / dist) * 44,
-              vy: (dy / dist) * 44,
-              vz: (dz / dist) * 44,
-              life: 3.4,
-              smokeTimer: 0,
-              sourceLabel: 'BOMBER HOMING MISSILE',
+              isEnemy: true, x: px, y: e.y - 0.5, z: e.z + 1.5,
+              vx: (dx / dist) * 44, vy: (dy / dist) * 44, vz: (dz / dist) * 44,
+              life: 3.4, smokeTimer: 0, sourceLabel: 'TU-160 ANTI-AIR MISSILE',
             });
-          } else {
-            const count = e.type === 'gunship' ? 3 : 1;
-            const spd = e.type === 'gunship' ? 46 : 52;
-            for (let k = 0; k < count; k += 1) {
-              const offset = count === 1 ? 0 : (k - 1) * 3.5;
-              state.enemyBullets.push({
-                x: e.x,
-                y: e.y,
-                z: e.z + 1.4,
-                vx: ((dx + offset) / dist) * spd,
-                vy: (dy / dist) * spd,
-                vz: (dz / dist) * spd,
-                radius: 0.56,
-                color: e.type === 'gunship' ? PALETTE.enemyAmber : PALETTE.enemyCoral,
-                sourceLabel: `${e.type.toUpperCase()} CANNON`,
-                life: 3.5,
-              });
-            }
+          } else if (e.type === 'viper' || e.type === 'gunship') {
+            e.burstLeft = e.type === 'gunship' ? 4 : 3;
+            e.burstCd = 0;
           }
         }
       }
@@ -825,27 +810,20 @@ export function createCombatSimulation({
         if (!td.alive) continue;
         td.fireTimer -= dt;
         if (td.fireTimer <= 0) {
-          td.fireTimer = boss.exposed ? 1.2 : 1.75;
+          td.fireTimer = boss.exposed ? 1.25 : 1.75;
           getTurretWorldPos(td.index, turretPos);
-          const tx = turretPos.x;
-          const ty = turretPos.y;
-          const tz = turretPos.z;
-          const dx = player.x - tx;
-          const dy = player.y - ty;
-          const dz = player.z - tz;
-          const dist = Math.hypot(dx, dy, dz) || 1;
-          state.enemyBullets.push({
-            x: tx,
-            y: ty,
-            z: tz + 1.5,
-            vx: (dx / dist) * 52,
-            vy: (dy / dist) * 52,
-            vz: (dz / dist) * 52,
-            radius: 0.64,
-            color: PALETTE.enemyCoral,
-            sourceLabel: 'ATLAS-IX CIWS TURRET',
-            life: 3.5,
-          });
+          const tx = turretPos.x, ty = turretPos.y, tz = turretPos.z;
+          vfx.spawnSmoke(tx, ty, tz + 1.5, 0xd8dde4, 0.45, 0.28);
+          for (let k = 0; k < 2; k += 1) {
+            const ox = (k === 0 ? -1.4 : 1.4);
+            const dx = player.x + ox - tx, dy = player.y - ty, dz = player.z - tz;
+            const dist = Math.hypot(dx, dy, dz) || 1;
+            state.enemyBullets.push({
+              x: tx, y: ty, z: tz + 1.5 + k * 2.2,
+              vx: (dx / dist) * 66, vy: (dy / dist) * 66, vz: (dz / dist) * 66,
+              radius: 0.52, color: 0xff8530, sourceLabel: 'ATLAS-IX CIWS TURRET', life: 3.2,
+            });
+          }
         }
       }
 
@@ -880,19 +858,16 @@ export function createCombatSimulation({
         }
         const firing = boss.lanceTimer < 0.25;
         state.beams.push({
-          x: boss.x,
-          y: boss.y + 1.4,
-          z: boss.z + 2,
-          tx: boss.lanceTx,
-          ty: boss.lanceTy,
-          tz: player.z,
-          width: 1.0,
-          color: PALETTE.bossCrimson,
-          firing,
+          x: boss.x, y: boss.y + 1.4, z: boss.z + 2,
+          tx: boss.lanceTx, ty: boss.lanceTy, tz: player.z,
+          width: 0.9, color: 0xff7a22, firing,
         });
-        if (firing && Math.hypot(player.x - boss.lanceTx, player.y - boss.lanceTy) < 2.1) {
-          damagePlayer('ATLAS-IX THERMAL CANNON');
-          if (state.mode !== 'playing') return;
+        if (firing) {
+          vfx.spawnSmoke(boss.x, boss.y + 1.4, boss.z + 2.4, 0xd8dde4, 0.72, 0.35);
+          if (Math.hypot(player.x - boss.lanceTx, player.y - boss.lanceTy) < 2.1) {
+            damagePlayer('ATLAS-IX ROTARY CIWS');
+            if (state.mode !== 'playing') return;
+          }
         }
       } else if (boss.lanceTimer <= 0) {
         boss.lanceTimer = boss.exposed ? 3.2 : 4.6;
@@ -931,8 +906,8 @@ export function createCombatSimulation({
       m.life -= dt;
       m.smokeTimer -= dt;
       if (m.smokeTimer <= 0) {
-        m.smokeTimer = 0.04;
-        vfx.spawnSmoke(m.x, m.y, m.z, 0xff8a7a, 0.75, 0.45);
+        m.smokeTimer = 0.05;
+        vfx.spawnSmoke(m.x, m.y, m.z, 0xe4e9f0, 0.75, 0.48);
       }
 
       if (m.z < -8) {
@@ -961,12 +936,18 @@ export function createCombatSimulation({
     }
     state.missileWarning = warning;
 
-    // 10. Weapon Upgrade Pickups (magnetic tractor & tier progression)
+    // 10. Airborne Parachute Supply Drops (sway + green signal-smoke flare)
     for (let i = state.pickups.length - 1; i >= 0; i -= 1) {
       const p = state.pickups[i];
       p.life -= dt;
       p.z += 28 * dt;
-      p.y += Math.sin(state.elapsed * 5 + p.phase) * 0.6 * dt;
+      p.x += Math.sin(state.elapsed * 2.4 + p.phase) * 0.75 * dt;
+      p.y += Math.cos(state.elapsed * 2.0 + p.phase) * 0.28 * dt;
+      p.smokeTimer = (p.smokeTimer || 0) - dt;
+      if (p.smokeTimer <= 0) {
+        p.smokeTimer = 0.2;
+        vfx.spawnSmoke(p.x, p.y + 0.35, p.z, 0x7ef2a6, 0.46, 0.42);
+      }
       const dist = Math.hypot(player.x - p.x, player.y - p.y, player.z - p.z);
       if (dist < 10.5) {
         const pull = Math.min(1, dt * 7.5);
