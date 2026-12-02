@@ -60,7 +60,7 @@ const camera = new THREE.PerspectiveCamera(
   FLIGHT_CONFIG.cameraFov,
   Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight),
   0.5,
-  480,
+  600,
 );
 camera.position.set(0, 8.8, FLIGHT_CONFIG.cameraZ);
 camera.lookAt(0, 6.5, -52);
@@ -192,19 +192,37 @@ function renderCurrentFrame() {
   }
 }
 
+function updateEnvFromSky() {
+  if (!renderer || !library.textures.skyDay?.image) return;
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const rt = pmrem.fromEquirectangular(library.textures.skyDay);
+    scene.environment = rt.texture;
+    pmrem.dispose();
+  } catch { /* keep studio fallback */ }
+}
+
 if (inspectParam) {
-  applyInspectMode(sim, scene, corridor, vfx, hudRoot, camera, inspectParam, params.get('view') || 'iso', params.get('anim') || 'neutral');
-  for (let i = 0; i < 2; i += 1) renderCurrentFrame();
-  window.__shotReady = true;
+  library.ready.then(() => {
+    updateEnvFromSky();
+    applyInspectMode(sim, scene, corridor, vfx, hudRoot, camera, inspectParam, params.get('view') || 'iso', params.get('anim') || 'neutral');
+    for (let i = 0; i < 2; i += 1) renderCurrentFrame();
+    window.__shotReady = true;
+  });
 } else if (shotParam) {
-  applyDeterministicShot(sim, scoring, vfx, shotParam);
-  if (!weatherOverride) applyWeatherPreset(WEATHER_CYCLE[Math.max(0, (sim.state.wave - 1) % WEATHER_CYCLE.length)]);
-  hud.update(sim.state, scoring.state, audio.isMuted());
-  for (let i = 0; i < 3; i += 1) {
-    renderCurrentFrame();
-  }
-  window.__shotReady = true;
+  library.ready.then(() => {
+    updateEnvFromSky();
+    applyDeterministicShot(sim, scoring, vfx, shotParam);
+    if (!weatherOverride) applyWeatherPreset(WEATHER_CYCLE[Math.max(0, (sim.state.wave - 1) % WEATHER_CYCLE.length)]);
+    hud.update(sim.state, scoring.state, audio.isMuted());
+    for (let i = 0; i < 3; i += 1) {
+      renderCurrentFrame();
+    }
+    window.__shotReady = true;
+  });
 } else {
+  library.ready.then(updateEnvFromSky);
   let lastTime = performance.now();
   function frame(now) {
     requestAnimationFrame(frame);
