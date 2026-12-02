@@ -460,48 +460,137 @@ function buildAirbaseComplex(mats, sharedReef) {
   return { group: base, radarPivot, windsockPivot, trucks };
 }
 
-function buildNavalShip(mats, wakeMat, isCarrier = false) {
-  const g = new THREE.Group();
-  const hullLen = isCarrier ? 28 : 17, hullW = isCarrier ? 6.0 : 2.4;
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(hullW, 1.45, hullLen), mats.gantrySteel);
-  hull.position.y = 0.35;
-  const bow = new THREE.Mesh(new THREE.ConeGeometry(hullW * 0.54, isCarrier ? 5.2 : 3.4, 4), mats.gantrySteel);
-  bow.rotation.x = Math.PI * 0.5; bow.rotation.y = Math.PI * 0.25;
-  bow.position.set(0, 0.35, hullLen * 0.5 + (isCarrier ? 1.9 : 1.3));
-  g.add(hull, bow);
+function createShipWakeMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { uTime: { value: 0 }, uOvercast: { value: 0.08 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uTime; uniform float uOvercast; varying vec2 vUv;
+      float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      void main(){
+        float dx = abs(vUv.x - 0.5);
+        float y = vUv.y;
+        float arm = exp(-pow((dx - (0.06 + y * 0.30)) * 26.0, 2.0));
+        float wash = exp(-pow(dx * 13.0, 2.0)) * (1.0 - y * 0.55);
+        float ripple = 0.72 + 0.28 * sin(y * 38.0 - uTime * 6.5 + h2(floor(vUv * 24.0)) * 3.1);
+        float edge = smoothstep(0.0, 0.08, y) * pow(1.0 - y, 1.7) * smoothstep(0.48, 0.34, dx);
+        float a = (arm * 0.62 + wash * 0.74) * ripple * edge * (0.78 - uOvercast * 0.34);
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(0.90, 0.96, 0.99, clamp(a, 0.0, 0.72));
+      }
+    `
+  });
+}
 
+function buildExtrudedShape(pts, depth) {
+  const s = new THREE.Shape();
+  s.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i += 1) s.lineTo(pts[i][0], pts[i][1]);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 1 });
+  g.translate(0, 0, -depth * 0.5);
+  g.rotateX(Math.PI * 0.5);
+  return g;
+}
+
+function buildNavalShip(mats, wakeMat, bootMat, isCarrier = false) {
+  const g = new THREE.Group();
   let radar = null;
   if (isCarrier) {
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.26, 30), mats.runwayMat);
-    deck.position.set(0.45, 1.15, 0);
-    const angleDeck = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, 18), mats.runwayMat);
-    angleDeck.position.set(-1.3, 1.16, 1.2);
-    angleDeck.rotation.y = 0.14;
-    const island = new THREE.Mesh(new THREE.BoxGeometry(1.7, 2.8, 5.6), mats.hangarSteel);
-    island.position.set(2.9, 2.55, -1.6);
-    const bridgeWin = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.48, 2.8), mats.canopyGlass);
-    bridgeWin.position.set(2.9, 3.4, -0.6);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.22, 2.3, 6), mats.gantrySteel);
-    mast.position.set(2.9, 4.75, -1.3);
-    radar = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.3, 0.2), mats.serviceYellow);
-    radar.position.set(2.9, 5.75, -1.3);
-    g.add(deck, angleDeck, island, bridgeWin, mast, radar);
-  } else {
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.65, 4.2), mats.hangarSteel);
-    bridge.position.set(0, 1.7, -1.2);
-    const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.36, 1.8), mats.canopyGlass);
-    brWin.position.set(0, 2.25, -0.2);
-    const turret = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.5, 1.1), mats.gantrySteel);
-    turret.position.set(0, 1.25, 5.4);
-    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 2.3, 6), mats.gantrySteel);
-    mast.position.set(0, 3.4, -1.2);
-    g.add(bridge, brWin, turret, mast);
-  }
+    const hullPts = [[0, 15.5], [2.4, 9.5], [3.1, 1.0], [2.9, -11.5], [2.2, -13.5], [-2.2, -13.5], [-2.9, -11.5], [-3.1, 1.0], [-2.4, 9.5]];
+    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 1.25), mats.gantrySteel);
+    hull.position.y = 0.35;
+    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.02, z * 1.01]), 0.36), bootMat);
+    boot.position.y = -0.18;
 
-  const wake = new THREE.Mesh(new THREE.PlaneGeometry(hullW * 2.4, hullLen * 1.55), wakeMat);
-  wake.rotation.x = -Math.PI * 0.5;
-  wake.position.set(0, -0.32, -hullLen * 0.72);
-  g.add(wake);
+    const deckPts = [[1.5, 16.2], [3.6, 12.2], [4.0, -13.2], [-2.6, -13.2], [-4.5, 1.8], [-3.8, 9.8], [-0.4, 16.2]];
+    const flightDeck = new THREE.Mesh(buildExtrudedShape(deckPts, 0.28), mats.tarmacMat);
+    flightDeck.position.y = 1.12;
+    const angleStrip = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.06, 22.5), mats.runwayMat);
+    angleStrip.position.set(-1.1, 1.29, -0.4);
+    angleStrip.rotation.y = 0.13;
+
+    // Starboard Island Superstructure + Pri-Fly + Rotating Radar
+    const isl = new THREE.Group();
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(1.5, 2.5, 5.4), mats.hangarSteel);
+    tower.position.y = 1.25;
+    const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.42, 2.4), mats.canopyGlass);
+    brWin.position.set(0, 2.1, 0.9);
+    const priFly = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.42, 1.5), mats.canopyGlass);
+    priFly.position.set(-0.15, 2.75, 0.6);
+    const funnel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.1, 1.6), mats.ordnanceDark);
+    funnel.position.set(0, 2.75, -1.5);
+    const arrayP = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.55, 0.7), mats.concreteMat);
+    arrayP.position.set(0, 1.65, 1.8);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 2.2, 6), mats.gantrySteel);
+    mast.position.set(0, 3.6, -0.2);
+    radar = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.26, 0.22), mats.serviceYellow);
+    radar.position.set(0, 4.7, -0.2);
+    isl.add(tower, brWin, priFly, funnel, arrayP, mast, radar);
+    isl.position.set(3.1, 1.26, -1.8);
+
+    // 3 miniature parked carrier jets along starboard bow & stern
+    for (const [jx, jz] of [[2.1, 8.8], [2.2, 5.4], [1.9, -10.2]]) {
+      const jet = new THREE.Group();
+      jet.add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.22, 1.6), mats.heroUpper));
+      const w = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.05, 0.55), mats.heroTrim);
+      w.position.z = -0.15;
+      jet.add(w);
+      jet.position.set(jx, 1.4, jz);
+      jet.rotation.y = jz > 0 ? 0.2 : -0.35;
+      g.add(jet);
+    }
+
+    const wake = new THREE.Mesh(new THREE.PlaneGeometry(14, 34), wakeMat);
+    wake.rotation.x = -Math.PI * 0.5;
+    wake.position.set(0, -0.52, -30.5);
+    wake.renderOrder = 1;
+    g.add(hull, boot, flightDeck, angleStrip, isl, wake);
+  } else {
+    const hullPts = [[0, 10.2], [1.05, 5.4], [1.35, 0.2], [1.15, -7.2], [0.85, -8.8], [-0.85, -8.8], [-1.15, -7.2], [-1.35, 0.2], [-1.05, 5.4]];
+    const hull = new THREE.Mesh(buildExtrudedShape(hullPts, 0.95), mats.gantrySteel);
+    hull.position.y = 0.26;
+    const boot = new THREE.Mesh(buildExtrudedShape(hullPts.map(([x, z]) => [x * 1.03, z * 1.01]), 0.28), bootMat);
+    boot.position.y = -0.16;
+
+    const vls = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 1.8), mats.concreteMat);
+    vls.position.set(0, 0.85, 3.8);
+    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.36, 8), mats.hangarSteel);
+    gun.position.set(0, 0.92, 6.2);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.25, 6), mats.ordnanceDark);
+    barrel.rotation.x = Math.PI * 0.42;
+    barrel.position.set(0, 1.05, 6.9);
+
+    const deckhouse = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.35, 4.6), mats.hangarSteel);
+    deckhouse.position.set(0, 1.4, -0.6);
+    const brWin = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.34, 1.5), mats.canopyGlass);
+    brWin.position.set(0, 1.82, 0.8);
+    const aegis = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.45, 0.65), mats.concreteMat);
+    aegis.position.set(0, 1.5, 1.55);
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.72, 0.95), mats.ordnanceDark);
+    f1.position.set(0, 2.35, -0.2);
+    const f2 = f1.clone();
+    f2.position.z = -2.2;
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.16, 1.9, 6), mats.gantrySteel);
+    mast.position.set(0, 2.95, 0.8);
+    radar = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.2, 0.16), mats.serviceYellow);
+    radar.position.set(0, 3.9, 0.8);
+
+    const hangar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.95, 1.8), mats.hangarSteel);
+    hangar.position.set(0, 1.2, -3.6);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.68, 0.1), mats.ordnanceDark);
+    door.position.set(0, 1.15, -4.52);
+    const pad = new THREE.Mesh(new THREE.CircleGeometry(0.92, 14), mats.concreteMat);
+    pad.rotation.x = -Math.PI * 0.5;
+    pad.position.set(0, 0.76, -6.6);
+
+    const wake = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 22), wakeMat);
+    wake.rotation.x = -Math.PI * 0.5;
+    wake.position.set(0, -0.44, -19.8);
+    wake.renderOrder = 1;
+    g.add(hull, boot, vls, gun, barrel, deckhouse, brWin, aegis, f1, f2, mast, radar, hangar, door, pad, wake);
+  }
   return { group: g, radar };
 }
 
@@ -520,11 +609,10 @@ export function buildCorridorWorld(library) {
 
   const sharedReef = { overcast: { value: 0.08 }, sunTint: { value: new THREE.Color(1, 1, 1) } };
 
-  // Dramatic emerald volcanic islands with turquoise coral-reef lagoons (strictly outside |x| < 24)
+  // 5 Volcanic Archipelago Islands + Airbase in strictly disjoint slots (LOOP_LEN = 440)
   const islandSpecs = [
-    [-50, -92, 40, 16, 44, 1.2], [54, -148, 44, 19, 48, 2.4],
-    [-58, -214, 48, 23, 52, 3.7], [60, -264, 46, 21, 50, 4.9],
-    [-52, -322, 42, 18, 46, 6.1], [56, -372, 48, 22, 52, 7.3]
+    [-56, -95, 40, 17, 44, 1.2], [-62, -235, 46, 22, 48, 3.7], [-58, -375, 42, 19, 46, 6.1],
+    [56, -248, 44, 20, 48, 2.4], [58, -382, 46, 22, 48, 4.9]
   ];
   const islands = islandSpecs.map(([x, z, w, h, d, seed]) => {
     const isl = buildCoastalIsland(mats, sharedReef, w, h, d, seed);
@@ -533,23 +621,24 @@ export function buildCorridorWorld(library) {
     return { mesh: isl };
   });
 
-  // Grounded Coastal Military Airbase Complex (west seawall at x = 25.4, clear of flight corridor)
+  // Airbase Peninsula in dedicated right-side slot (x = 42, z = -118, zero overlap with right islands)
   const airbase = buildAirbaseComplex(mats, sharedReef);
-  airbase.group.position.set(39, -7.75, -125);
+  airbase.group.position.set(42, -7.75, -118);
   group.add(airbase.group);
 
-  // Naval Strike Group: 1 Aircraft Carrier + 2 Escort Destroyers
-  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xd4eaf7, transparent: true, opacity: 0.26, depthWrite: false });
+  // Naval Strike Group inside open central sea lane x in [-24, +14]
+  const wakeMat = createShipWakeMaterial();
+  const bootMat = new THREE.MeshStandardMaterial({ color: 0x6c2824, roughness: 0.78, metalness: 0.1 });
   const vessels = [];
-  const carrier = buildNavalShip(mats, wakeMat, true);
-  carrier.group.position.set(-23, -7.25, -155);
+  const carrier = buildNavalShip(mats, wakeMat, bootMat, true);
+  carrier.group.position.set(-13.5, -7.25, -170);
   group.add(carrier.group);
-  vessels.push({ ...carrier, speed: 3.2 });
-  [[-33, -95], [25, -225]].forEach(([vx, vz], i) => {
-    const ship = buildNavalShip(mats, wakeMat, false);
+  vessels.push({ ...carrier, speed: 3.4 });
+  [[-22.5, -98], [12.5, -245]].forEach(([vx, vz]) => {
+    const ship = buildNavalShip(mats, wakeMat, bootMat, false);
     ship.group.position.set(vx, -7.35, vz);
     group.add(ship.group);
-    vessels.push({ ...ship, speed: 4.4 + i * 1.1 });
+    vessels.push({ ...ship, speed: 3.4 });
   });
 
   // Volumetric Cloud Sprite Deck (18 banks x 3 sprites = 54 sculpted 512px cumulus sprites)
@@ -590,6 +679,7 @@ export function buildCorridorWorld(library) {
     seaMat.uniforms.uOvercast.value = p.overcast;
     sharedReef.overcast.value = p.overcast;
     sharedReef.sunTint.value.setHex(p.sun);
+    wakeMat.uniforms.uOvercast.value = p.overcast;
     hiMat.color.setHex(p.cloudHi); hiMat.opacity = p.cloudOp;
     loMat.color.setHex(p.cloudLo); loMat.opacity = p.cloudOp * 0.94;
     return p;
@@ -598,12 +688,14 @@ export function buildCorridorWorld(library) {
   function update(dt, elapsed, forwardSpeed) {
     const speed = Math.max(6, forwardSpeed || 34);
     seaMat.uniforms.uTime.value = elapsed;
+    wakeMat.uniforms.uTime.value = elapsed;
+    const terrainDz = dt * speed * 0.28;
     for (let i = 0; i < islands.length; i += 1) {
-      islands[i].mesh.position.z += dt * speed * 0.28;
-      if (islands[i].mesh.position.z > 65) islands[i].mesh.position.z -= 390;
+      islands[i].mesh.position.z += terrainDz;
+      if (islands[i].mesh.position.z > 85) islands[i].mesh.position.z -= 440;
     }
-    airbase.group.position.z += dt * speed * 0.16;
-    if (airbase.group.position.z > 90) airbase.group.position.z = -310;
+    airbase.group.position.z += terrainDz;
+    if (airbase.group.position.z > 85) airbase.group.position.z -= 440;
     airbase.radarPivot.rotation.y += dt * 1.45;
     airbase.windsockPivot.rotation.y = Math.sin(elapsed * 2.4) * 0.22;
     for (let i = 0; i < airbase.trucks.length; i += 1) {
@@ -616,7 +708,7 @@ export function buildCorridorWorld(library) {
     for (let i = 0; i < vessels.length; i += 1) {
       const v = vessels[i];
       v.group.position.z += dt * (speed * 0.22 - v.speed);
-      if (v.group.position.z > 65) v.group.position.z -= 320;
+      if (v.group.position.z > 65) v.group.position.z -= 360;
       v.group.rotation.z = Math.sin(elapsed * 1.1 + i) * 0.018;
       v.group.rotation.x = Math.cos(elapsed * 0.85 + i) * 0.012;
       if (v.radar) v.radar.rotation.y += dt * 1.6;
