@@ -7,40 +7,26 @@ function createRealisticAfterburnerShader() {
     uniforms: { uTime: { value: 0 }, uBoost: { value: 0 } },
     vertexShader: `
       varying vec2 vUv;
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
       void main() {
         vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vNormalV = normalize(normalMatrix * normal + vec3(1e-5));
-        vViewPos = -mvPos.xyz;
-        gl_Position = projectionMatrix * mvPos;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: `
-      uniform float uTime;
-      uniform float uBoost;
+      uniform float uTime; uniform float uBoost;
       varying vec2 vUv;
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
       void main() {
-        float axial = clamp(vUv.y, 0.0, 1.0);
-        float diamonds = 0.55 + 0.45 * sin(axial * 28.0 + uTime * 42.0);
-        float rim = clamp(abs(dot(normalize(vNormalV + vec3(1e-5)), normalize(vViewPos + vec3(1e-5)))), 0.0, 1.0);
-        float core = pow(max(0.0001, rim), 1.5);
-        vec3 outerFlame = mix(vec3(0.96, 0.42, 0.08), vec3(1.0, 0.78, 0.34), diamonds);
-        vec3 throatBlue = vec3(0.55, 0.75, 1.0);
-        vec3 col = mix(outerFlame, vec3(1.0, 0.96, 0.85), core * diamonds);
-        col = mix(col, throatBlue, (1.0 - smoothstep(0.55, 0.98, axial)) * 0.25);
-        float boostGlow = 0.55 + 0.45 * uBoost;
-        float alpha = smoothstep(0.0, 0.18, axial) * pow(max(0.0001, axial), 0.85) * (0.42 + 0.58 * core) * boostGlow;
-        gl_FragColor = vec4(col, alpha * 0.88);
+        float axial = 1.0 - clamp(vUv.y, 0.0, 1.0);
+        float diamonds = pow(0.5 + 0.5 * sin(axial * 32.0 - uTime * 54.0), 2.2);
+        vec3 outerFlame = mix(vec3(1.0, 0.45, 0.08), vec3(1.0, 0.84, 0.42), diamonds);
+        vec3 shockCol = mix(outerFlame, vec3(1.0, 0.97, 0.88), pow(axial, 1.4) * (0.45 + 0.55 * diamonds));
+        vec3 col = mix(shockCol, vec3(0.62, 0.78, 1.0), smoothstep(0.75, 1.0, axial) * 0.36);
+        float boostGlow = 0.65 + 0.55 * uBoost;
+        float alpha = pow(max(0.0001, axial), 0.72) * (0.52 + 0.48 * diamonds) * boostGlow;
+        gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.96));
       }
     `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   });
 }
 
@@ -242,12 +228,16 @@ export function buildValkyrieJet(library) {
   stabGeo.translate(0, 0, -0.025);
   stabGeo.rotateX(Math.PI / 2);
 
+  const finStripeGeo = new THREE.BoxGeometry(0.068, 0.09, 0.52);
   const stabilators = [];
   for (const s of [-1, 1]) {
     const fin = new THREE.Mesh(finGeo, mats.heroTrim);
     fin.position.set(s * 0.48, 0.2, 1.56);
     fin.rotation.z = -s * 0.28;
     fin.castShadow = true;
+    const stripe = new THREE.Mesh(finStripeGeo, mats.ordnanceDark);
+    stripe.position.set(0, 0.84, 0.48);
+    fin.add(stripe);
     hull.add(fin);
 
     const stab = new THREE.Mesh(stabGeo, mats.heroUpper);
@@ -257,7 +247,7 @@ export function buildValkyrieJet(library) {
     stabilators.push(stab);
   }
 
-  // 6. Twin burnished titanium convergent-divergent exhaust nozzles + realistic warm afterburners
+  // 6. Twin titanium exhaust nozzles + concentric Mach-diamond afterburners + tail exhaust light
   const nozPts = [
     new THREE.Vector2(0.22, 0.0), new THREE.Vector2(0.23, 0.16),
     new THREE.Vector2(0.18, 0.38), new THREE.Vector2(0.14, 0.38),
@@ -265,19 +255,30 @@ export function buildValkyrieJet(library) {
   const nozGeo = new THREE.LatheGeometry(nozPts, 20);
   nozGeo.rotateX(Math.PI / 2);
   const afterburnerMat = createRealisticAfterburnerShader();
-  const plumeGeo = new THREE.CylinderGeometry(0.01, 0.16, 1.35, 16, 1, true);
+  const throatGeo = new THREE.CircleGeometry(0.145, 14);
+  const throatMat = new THREE.MeshBasicMaterial({ color: 0xffdf9e, side: THREE.DoubleSide });
+  const plumeGeo = new THREE.CylinderGeometry(0.01, 0.165, 2.05, 16, 1, true);
   plumeGeo.rotateX(Math.PI / 2);
-  plumeGeo.translate(0, 0, 0.675);
+  plumeGeo.translate(0, 0, 1.025);
 
   const plumes = [];
+  const cores = [];
   for (const s of [-1, 1]) {
     const noz = new THREE.Mesh(nozGeo, mats.titaniumNozzle);
     noz.position.set(s * 0.33, -0.02, 2.12);
+    const throat = new THREE.Mesh(throatGeo, throatMat);
+    throat.position.set(s * 0.33, -0.02, 2.46);
     const plume = new THREE.Mesh(plumeGeo, afterburnerMat);
     plume.position.set(s * 0.33, -0.02, 2.45);
-    hull.add(noz, plume);
+    const core = new THREE.Mesh(plumeGeo, afterburnerMat);
+    core.position.set(s * 0.33, -0.02, 2.45);
+    hull.add(noz, throat, plume, core);
     plumes.push(plume);
+    cores.push(core);
   }
+  const exhaustLight = new THREE.PointLight(0xff8c2b, 2.2, 10, 1.6);
+  exhaustLight.position.set(0, 0.18, 2.75);
+  hull.add(exhaustLight);
 
   let hitFlash = 0;
 
@@ -310,6 +311,8 @@ export function buildValkyrieJet(library) {
     const radScale = state.boosting ? 1.15 : 0.86;
     const flicker = 0.92 + Math.sin(elapsed * 45) * 0.09;
     for (const p of plumes) p.scale.set(radScale, radScale, lenScale * flicker);
+    for (const c of cores) c.scale.set(radScale * 0.58, radScale * 0.58, lenScale * 0.72 * flicker);
+    exhaustLight.intensity = THREE.MathUtils.lerp(1.6, 4.2, afterburnerMat.uniforms.uBoost.value) * flicker;
   }
 
   function getWingtipWorldPositions(leftOut, rightOut) {

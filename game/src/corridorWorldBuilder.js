@@ -128,6 +128,45 @@ function ridgedFbm(x, z, seed) {
   return v;
 }
 
+function createLagoonReefMaterial(shared, hw, hd, seed, isPeninsula = false) {
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: {
+      uOvercast: shared.overcast, uSunTint: shared.sunTint,
+      uHalf: { value: new THREE.Vector2(hw, hd) },
+      uSeed: { value: seed }, uPen: { value: isPeninsula ? 1.0 : 0.0 }
+    },
+    vertexShader: `varying vec2 vXz; void main(){ vXz = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `
+      uniform float uOvercast; uniform vec3 uSunTint; uniform vec2 uHalf; uniform float uSeed; uniform float uPen;
+      varying vec2 vXz;
+      float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+      float n2(vec2 p){ vec2 i=floor(p),f=fract(p),u=f*f*(3.0-2.0*f);
+        return mix(mix(h2(i),h2(i+vec2(1,0)),u.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),u.x),u.y); }
+      void main(){
+        vec2 q = vXz / uHalf;
+        float r;
+        if (uPen > 0.5) {
+          vec2 d = max(abs(vXz) - vec2(14.0, 35.0), 0.0) / vec2(6.5, 9.0);
+          r = 0.65 + length(d) * 0.34;
+        } else {
+          float ang = atan(q.y, q.x);
+          float warp = 0.16 * sin(ang * 3.0 + uSeed) + 0.10 * cos(ang * 5.0 - uSeed * 1.4);
+          r = length(q) + warp;
+        }
+        if (r < 0.64 || r > 1.14) discard;
+        float mottle = n2(vXz * 0.22 + uSeed) * 0.6 + n2(vXz * 0.55 - uSeed) * 0.4;
+        vec3 shallow = mix(vec3(0.09, 0.58, 0.64), vec3(0.21, 0.82, 0.78), mottle);
+        float surf = smoothstep(0.68, 0.72, r) * (1.0 - smoothstep(0.73, 0.79, r));
+        vec3 col = mix(shallow * uSunTint, vec3(0.92, 0.97, 0.99), surf * 0.72);
+        float a = smoothstep(0.66, 0.74, r) * (1.0 - smoothstep(0.84, 1.12, r));
+        a *= (0.72 - uOvercast * 0.42) * (0.65 + 0.35 * mottle + surf * 0.35);
+        gl_FragColor = vec4(col, clamp(a, 0.0, 0.85));
+      }
+    `
+  });
+}
+
 function sampleIslandHeight(lx, lz, halfW, halfD, maxH, seed) {
   const nx = lx / halfW, nz = lz / halfD;
   const ang = Math.atan2(nz, nx);
@@ -136,15 +175,14 @@ function sampleIslandHeight(lx, lz, halfW, halfD, maxH, seed) {
   const mask = Math.max(0, 1 - r);
   if (mask <= 0) return -2.2;
   const smooth = mask * mask * (3 - 2 * mask);
-  const ridge = ridgedFbm(nx * 2.1, nz * 2.1, seed);
-  const terrace = smooth * 0.42 + Math.pow(smooth, 1.35) * ridge * 0.92;
+  const ridge = Math.pow(ridgedFbm(nx * 2.15, nz * 2.15, seed), 1.32);
+  const terrace = smooth * 0.36 + Math.pow(smooth, 1.28) * ridge * 0.98;
   return -2.2 + (2.2 + maxH) * terrace;
 }
 
-function buildCoastalIsland(mats, width, height, depth, seed) {
+function buildCoastalIsland(mats, sharedReef, width, height, depth, seed) {
   const g = new THREE.Group();
-  const segX = 28, segZ = 28;
-  const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
+  const geo = new THREE.PlaneGeometry(width, depth, 28, 28);
   geo.rotateX(-Math.PI * 0.5);
   const pos = geo.attributes.position;
   const hw = width * 0.48, hd = depth * 0.48;
@@ -155,29 +193,35 @@ function buildCoastalIsland(mats, width, height, depth, seed) {
   const norm = geo.attributes.normal;
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color();
-  const cWet = new THREE.Color(0x8a7b5d), cSand = new THREE.Color(0xd2c098);
-  const cGrass = new THREE.Color(0x5b7048), cPine = new THREE.Color(0x455a37);
-  const cRock = new THREE.Color(0x7c8288), cPeak = new THREE.Color(0x9ca2a8);
+  const cWet = new THREE.Color(0x8a7b5d), cSand = new THREE.Color(0xe6d8b4);
+  const cGrass = new THREE.Color(0x4e8534), cLime = new THREE.Color(0x74a43c), cPine = new THREE.Color(0x2f6328);
+  const cRock = new THREE.Color(0x66706a), cPeak = new THREE.Color(0x89928d);
   for (let i = 0; i < pos.count; i += 1) {
     const y = pos.getY(i), ny = norm.getY(i);
     if (y < 0.35) c.copy(cWet).lerp(cSand, Math.max(0, (y + 0.6) / 0.95));
-    else if (y < 1.15) c.copy(cSand).lerp(cGrass, (y - 0.35) / 0.8);
-    else if (ny <= 0.64) c.copy(cRock).lerp(cPeak, Math.min(1, y / height));
-    else if (y > height * 0.58) c.copy(cPine).lerp(cRock, Math.min(1, (y - height * 0.58) / (height * 0.25)));
-    else c.copy(cGrass).lerp(cPine, Math.min(1, (y - 1.15) / 4.2));
+    else if (y < 1.2) c.copy(cSand).lerp(cLime, (y - 0.35) / 0.85);
+    else if (ny <= 0.62) c.copy(cRock).lerp(cPeak, Math.min(1, y / height));
+    else if (y > height * 0.62) c.copy(cPine).lerp(cRock, Math.min(1, (y - height * 0.62) / (height * 0.25)));
+    else c.copy(cGrass).lerp(y > 3.5 ? cPine : cLime, Math.min(1, Math.abs(y - 2.5) / 4.5));
     colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   g.add(new THREE.Mesh(geo, mats.terrainIsland));
 
-  // Multi-tier conifer trees seated at exact sampled terrain height
+  const reefGeo = new THREE.PlaneGeometry(width * 1.48, depth * 1.48);
+  reefGeo.rotateX(-Math.PI * 0.5);
+  const reef = new THREE.Mesh(reefGeo, createLagoonReefMaterial(sharedReef, hw, hd, seed));
+  reef.position.y = 0.08;
+  reef.renderOrder = 1;
+  g.add(reef);
+
   const treeSpots = [];
-  for (let k = 0; k < 48 && treeSpots.length < 12; k += 1) {
+  for (let k = 0; k < 64 && treeSpots.length < 18; k += 1) {
     const a = (k * 2.399) + seed;
-    const rad = 0.28 + ((k * 17) % 13) * 0.036;
+    const rad = 0.26 + ((k * 17) % 15) * 0.032;
     const tx = Math.cos(a) * hw * rad, tz = Math.sin(a) * hd * rad;
     const ty = sampleIslandHeight(tx, tz, hw, hd, height, seed);
-    if (ty > 1.2 && ty < 5.2) treeSpots.push([tx, ty, tz, 0.85 + (k % 5) * 0.14, a]);
+    if (ty > 1.15 && ty < 6.4) treeSpots.push([tx, ty, tz, 0.85 + (k % 5) * 0.14, a]);
   }
   if (treeSpots.length) {
     const n = treeSpots.length;
@@ -218,9 +262,8 @@ function buildCoastalIsland(mats, width, height, depth, seed) {
   return g;
 }
 
-function buildAirbaseComplex(mats) {
+function buildAirbaseComplex(mats, sharedReef) {
   const base = new THREE.Group();
-  // Grounded organic coastal headland plateau (flat y = 0.25 inside 27x70 apron, natural slope to -2.0)
   const penGeo = new THREE.PlaneGeometry(40, 88, 18, 28);
   penGeo.rotateX(-Math.PI * 0.5);
   const pp = penGeo.attributes.position;
@@ -239,10 +282,10 @@ function buildAirbaseComplex(mats) {
   penGeo.computeVertexNormals();
   const pn = penGeo.attributes.normal;
   const pCols = new Float32Array(pp.count * 3);
-  const tc = new THREE.Color(), cPad = new THREE.Color(0x9ca29e), cShore = new THREE.Color(0xcab994), cCliff = new THREE.Color(0x70757c);
+  const tc = new THREE.Color(), cGrass = new THREE.Color(0x567f36), cShore = new THREE.Color(0xdccba2), cCliff = new THREE.Color(0x6d747a);
   for (let i = 0; i < pp.count; i += 1) {
     const y = pp.getY(i), ny = pn.getY(i);
-    if (y > 0.22) tc.copy(cPad);
+    if (y > 0.22) tc.copy(cGrass);
     else if (ny > 0.78) tc.copy(cShore);
     else tc.copy(cCliff);
     pCols[i * 3] = tc.r; pCols[i * 3 + 1] = tc.g; pCols[i * 3 + 2] = tc.b;
@@ -250,26 +293,36 @@ function buildAirbaseComplex(mats) {
   penGeo.setAttribute('color', new THREE.BufferAttribute(pCols, 3));
   base.add(new THREE.Mesh(penGeo, mats.terrainIsland));
 
-  // West shoreline concrete/rock seawall & riprap revetment
+  const reefGeo = new THREE.PlaneGeometry(54, 106);
+  reefGeo.rotateX(-Math.PI * 0.5);
+  const penReef = new THREE.Mesh(reefGeo, createLagoonReefMaterial(sharedReef, 20, 44, 9.4, true));
+  penReef.position.y = -0.17;
+  penReef.renderOrder = 1;
+  base.add(penReef);
+
+  const concreteBase = new THREE.Mesh(new THREE.BoxGeometry(26.5, 0.04, 69), mats.concreteMat);
+  concreteBase.position.set(-0.2, 0.258, 0);
+  base.add(concreteBase);
+
   const seawall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.3, 68), mats.coastalCliff);
   seawall.position.set(-13.6, -0.32, 0);
   base.add(seawall);
 
-  // Main Runway + Taxiway + Connector Taxiways + Broad Flightline Apron (flush at y = 0.26..0.28)
+  // Main Runway + Taxiway + Connector Taxiways + Sunlit Apron
   const runway = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.06, 66), mats.runwayMat);
-  runway.position.set(-5.2, 0.27, 0);
+  runway.position.set(-5.2, 0.275, 0);
   base.add(runway);
   const taxi = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.04, 58), mats.tarmacMat);
-  taxi.position.set(4.8, 0.265, 0);
+  taxi.position.set(4.8, 0.27, 0);
   base.add(taxi);
   for (const cz of [-22, 22]) {
     const link = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.04, 3.2), mats.tarmacMat);
-    link.position.set(0.4, 0.265, cz);
+    link.position.set(0.4, 0.27, cz);
     link.rotation.y = cz < 0 ? 0.24 : -0.24;
     base.add(link);
   }
   const apron = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.05, 34), mats.concreteMat);
-  apron.position.set(8.6, 0.27, -3);
+  apron.position.set(8.6, 0.275, -3);
   base.add(apron);
 
   // 3 Hardened Corrugated Steel Hangars with concrete buttresses & dark recessed bays
@@ -331,7 +384,39 @@ function buildAirbaseComplex(mats) {
   windsockPivot.add(sock);
   base.add(wsPole, windsockPivot);
 
-  // Parked static fighter silhouettes on flightline apron
+  // Geodesic white radar dome on concrete plinth
+  const radomeBase = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 1.2, 10), mats.concreteMat);
+  radomeBase.position.set(11.4, 0.85, 5.5);
+  const radome = new THREE.Mesh(new THREE.SphereGeometry(1.45, 12, 10), mats.radomeWhite);
+  radome.position.set(11.4, 2.25, 5.5);
+  base.add(radomeBase, radome);
+
+  // 14 Perimeter coastal trees along east/north grass verges
+  const pTrunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.12, 0.6, 5), mats.gantrySteel, 14);
+  const pCrowns = new THREE.InstancedMesh(new THREE.ConeGeometry(0.65, 1.75, 6), mats.coastalForest, 14);
+  const pd = new THREE.Object3D();
+  for (let i = 0; i < 14; i += 1) {
+    const px = i < 10 ? 13.4 : -8 + (i - 10) * 5.2;
+    const pz = i < 10 ? -28 + i * 6.2 : -34.2;
+    pd.scale.setScalar(0.95 + (i % 3) * 0.14);
+    pd.position.set(px, 0.55, pz); pd.updateMatrix(); pTrunks.setMatrixAt(i, pd.matrix);
+    pd.position.set(px, 1.45, pz); pd.updateMatrix(); pCrowns.setMatrixAt(i, pd.matrix);
+  }
+  pTrunks.instanceMatrix.needsUpdate = pCrowns.instanceMatrix.needsUpdate = true;
+  base.add(pTrunks, pCrowns);
+
+  // Parked twin-engine military transport + 2 fighters on flightline apron
+  const trp = new THREE.Group();
+  trp.add(new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.65, 0.85), mats.heroLower));
+  const tWing = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.1, 4.6), mats.heroUpper);
+  tWing.position.set(0.2, 0.25, 0);
+  const tFin = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.12), mats.heroTrim);
+  tFin.position.set(-1.7, 0.6, 0);
+  trp.add(tWing, tFin);
+  trp.position.set(5.4, 0.65, -20);
+  trp.rotation.y = Math.PI * 0.85;
+  base.add(trp);
+
   for (let i = 0; i < 2; i += 1) {
     const pk = new THREE.Group();
     const fus = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.38, 0.55), mats.heroUpper);
@@ -433,21 +518,23 @@ export function buildCorridorWorld(library) {
   sea.position.set(0, -8.0, -140);
   group.add(sea);
 
-  // Ridged-heightfield Coastal Islands flanking both sides strictly outside |x| < 24
+  const sharedReef = { overcast: { value: 0.08 }, sunTint: { value: new THREE.Color(1, 1, 1) } };
+
+  // Dramatic emerald volcanic islands with turquoise coral-reef lagoons (strictly outside |x| < 24)
   const islandSpecs = [
-    [-46, -92, 34, 13, 38, 1.2], [50, -148, 38, 16, 42, 2.4],
-    [-54, -214, 42, 19, 44, 3.7], [56, -264, 40, 17, 42, 4.9],
-    [-48, -322, 36, 15, 40, 6.1], [52, -372, 42, 18, 44, 7.3]
+    [-50, -92, 40, 16, 44, 1.2], [54, -148, 44, 19, 48, 2.4],
+    [-58, -214, 48, 23, 52, 3.7], [60, -264, 46, 21, 50, 4.9],
+    [-52, -322, 42, 18, 46, 6.1], [56, -372, 48, 22, 52, 7.3]
   ];
   const islands = islandSpecs.map(([x, z, w, h, d, seed]) => {
-    const isl = buildCoastalIsland(mats, w, h, d, seed);
+    const isl = buildCoastalIsland(mats, sharedReef, w, h, d, seed);
     isl.position.set(x, -8.0, z);
     group.add(isl);
     return { mesh: isl };
   });
 
   // Grounded Coastal Military Airbase Complex (west seawall at x = 25.4, clear of flight corridor)
-  const airbase = buildAirbaseComplex(mats);
+  const airbase = buildAirbaseComplex(mats, sharedReef);
   airbase.group.position.set(39, -7.75, -125);
   group.add(airbase.group);
 
@@ -465,16 +552,16 @@ export function buildCorridorWorld(library) {
     vessels.push({ ...ship, speed: 4.4 + i * 1.1 });
   });
 
-  // Soft Volumetric Cloud Sprite Banks (14 banks x 3 sprites = 42 sprites, 0 polygon seams)
-  const hiMat = new THREE.SpriteMaterial({ map: textures.cloudPuffTex, color: 0xffffff, transparent: true, opacity: 0.86, depthWrite: false, fog: true });
-  const loMat = new THREE.SpriteMaterial({ map: textures.cloudPuffTex, color: 0xd4e0ec, transparent: true, opacity: 0.82, depthWrite: false, fog: true });
+  // Volumetric Cloud Sprite Deck (18 banks x 3 sprites = 54 sculpted 512px cumulus sprites)
+  const hiMat = new THREE.SpriteMaterial({ map: textures.cloudPuffTex, color: 0xffffff, transparent: true, opacity: 0.90, depthWrite: false, fog: true });
+  const loMat = new THREE.SpriteMaterial({ map: textures.cloudPuffTex, color: 0xd8e2ee, transparent: true, opacity: 0.86, depthWrite: false, fog: true });
   const cloudBanks = [];
-  for (let i = 0; i < 14; i += 1) {
-    const cx = (i % 2 === 0 ? -1 : 1) * (26 + ((i * 23) % 58));
-    const cy = 14.5 + (i % 4) * 4.5;
-    const cz = -30 - i * 26;
-    const sc = 1.0 + (i % 3) * 0.28;
-    const offsets = [[0, 0.9, 0, 22, 11, true], [7.5, -0.4, 2.0, 17, 9, false], [-7.2, -0.3, -1.5, 18, 9.5, false]];
+  for (let i = 0; i < 18; i += 1) {
+    const cx = (i % 2 === 0 ? -1 : 1) * (28 + ((i * 23) % 58));
+    const cy = (i % 3 === 0 ? 11.5 : 18.5) + (i % 4) * 3.8;
+    const cz = -26 - i * 21;
+    const sc = 1.05 + (i % 3) * 0.3;
+    const offsets = [[0, 1.0, 0, 24, 12, true], [8.0, -0.4, 2.0, 18, 9.5, false], [-7.6, -0.3, -1.5, 19, 10, false]];
     const bankSprites = offsets.map(([ox, oy, oz, sx, sy, top]) => {
       const sp = new THREE.Sprite(top ? hiMat : loMat);
       sp.position.set(cx + ox * sc, cy + oy * sc, cz + oz * sc);
@@ -501,6 +588,8 @@ export function buildCorridorWorld(library) {
     seaMat.uniforms.uSunColor.value.setHex(p.sun);
     seaMat.uniforms.uSunDir.value.set(...p.sunPos).normalize();
     seaMat.uniforms.uOvercast.value = p.overcast;
+    sharedReef.overcast.value = p.overcast;
+    sharedReef.sunTint.value.setHex(p.sun);
     hiMat.color.setHex(p.cloudHi); hiMat.opacity = p.cloudOp;
     loMat.color.setHex(p.cloudLo); loMat.opacity = p.cloudOp * 0.94;
     return p;

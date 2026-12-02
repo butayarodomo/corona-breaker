@@ -7,34 +7,39 @@ function makeCanvas(w, h = w) {
   return { canvas: c, ctx: c.getContext('2d') };
 }
 
-function buildAviationTexture(maxAniso) {
+function buildAviationTextures(maxAniso) {
   const s = 512;
   const { canvas, ctx } = makeCanvas(s);
-  ctx.fillStyle = '#d4dae2';
-  ctx.fillRect(0, 0, s, s);
-  const panels = [[0, 0, 256, 170, '#cfd6df'], [256, 0, 256, 170, '#d8dee6'], [0, 170, 170, 170, '#d6dce4'], [170, 170, 172, 170, '#cbd2dc'], [342, 170, 170, 170, '#d5dbe3'], [0, 340, 256, 172, '#cdd4dd'], [256, 340, 256, 172, '#d9dfe7']];
+  const { canvas: bc, ctx: bctx } = makeCanvas(s);
+  ctx.fillStyle = '#cfd6de'; ctx.fillRect(0, 0, s, s);
+  bctx.fillStyle = '#808080'; bctx.fillRect(0, 0, s, s);
+  const panels = [[0, 0, 256, 170, '#c8d0da'], [256, 0, 256, 170, '#d5dce4'], [0, 170, 170, 170, '#d2d8e0'], [170, 170, 172, 170, '#c6cdd6'], [342, 170, 170, 170, '#cfd6de'], [0, 340, 256, 172, '#c7ced7'], [256, 340, 256, 172, '#d6dce4']];
   for (const [x, y, w, h, c] of panels) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
-  ctx.strokeStyle = 'rgba(54,62,74,0.42)';
-  ctx.lineWidth = 2;
-  for (const y of [0, 86, 170, 256, 340, 426, 511]) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(s, y); ctx.stroke(); }
-  for (const x of [0, 128, 170, 256, 342, 384, 511]) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, s); ctx.stroke(); }
-  ctx.strokeStyle = 'rgba(42,48,58,0.35)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(196, 196, 56, 38);
-  ctx.strokeRect(64, 372, 48, 32);
-  ctx.fillStyle = 'rgba(46,54,66,0.34)';
-  for (let x = 16; x < s; x += 28) {
-    for (const y of [10, 162, 178, 332, 348, 502]) {
-      ctx.beginPath(); ctx.arc(x, y, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(42,48,58,0.09)';
+  for (let i = 0; i < 6; i += 1) ctx.fillRect(40 + i * 76, 18, 22, 54);
+  for (const [c, col, lw] of [[ctx, 'rgba(48,56,68,0.45)', 2], [bctx, '#2a2a2a', 2.4]]) {
+    c.strokeStyle = col; c.lineWidth = lw;
+    for (const y of [0, 86, 170, 256, 340, 426, 511]) { c.beginPath(); c.moveTo(0, y); c.lineTo(s, y); c.stroke(); }
+    for (const x of [0, 128, 170, 256, 342, 384, 511]) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, s); c.stroke(); }
+    c.lineWidth = 1.5;
+    c.strokeRect(196, 196, 56, 38); c.strokeRect(64, 372, 48, 32);
+  }
+  bctx.strokeStyle = '#969696'; bctx.lineWidth = 1;
+  for (const y of [2, 172, 342]) { bctx.beginPath(); bctx.moveTo(0, y); bctx.lineTo(s, y); bctx.stroke(); }
+  for (const [c, col] of [[ctx, 'rgba(46,54,66,0.36)'], [bctx, '#3a3a3a']]) {
+    c.fillStyle = col;
+    for (let x = 16; x < s; x += 28) {
+      for (const y of [10, 162, 178, 332, 348, 502]) { c.beginPath(); c.arc(x, y, 1.3, 0, Math.PI * 2); c.fill(); }
     }
   }
-  ctx.fillStyle = 'rgba(44,52,64,0.22)';
+  ctx.fillStyle = 'rgba(40,48,60,0.28)';
   ctx.fillRect(0, 444, s, 8);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.anisotropy = maxAniso;
-  return tex;
+  const airTex = new THREE.CanvasTexture(canvas);
+  airTex.colorSpace = THREE.SRGBColorSpace;
+  const airBumpTex = new THREE.CanvasTexture(bc);
+  airBumpTex.colorSpace = THREE.NoColorSpace;
+  for (const t of [airTex, airBumpTex]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso; }
+  return { airTex, airBumpTex };
 }
 
 function paintRunway(ctx, w, h, img) {
@@ -63,25 +68,24 @@ function paintRunway(ctx, w, h, img) {
 }
 
 function buildCloudPuffTexture() {
-  const s = 256;
+  const s = 512;
   const { canvas, ctx } = makeCanvas(s);
   const lobes = [
-    [128, 134, 96, 'rgba(220,228,238,0.68)', 'rgba(182,196,214,0)'],
-    [82, 128, 66, 'rgba(238,244,250,0.72)', 'rgba(200,212,226,0)'],
-    [176, 130, 64, 'rgba(236,242,248,0.7)', 'rgba(200,212,226,0)'],
-    [128, 92, 74, 'rgba(255,255,255,0.88)', 'rgba(240,246,252,0)'],
-    [98, 102, 54, 'rgba(255,255,255,0.82)', 'rgba(236,242,250,0)'],
-    [160, 104, 52, 'rgba(255,255,255,0.8)', 'rgba(236,242,250,0)']
+    [256, 300, 152, '136,158,184', 0.72], [176, 304, 114, '142,164,188', 0.68], [336, 302, 116, '140,162,186', 0.68],
+    [118, 286, 82, '156,176,198', 0.58], [394, 284, 84, '154,174,196', 0.58],
+    [256, 250, 134, '226,235,244', 0.78], [166, 246, 98, '232,240,248', 0.78], [346, 248, 102, '230,238,247', 0.76],
+    [118, 232, 74, '234,242,250', 0.68], [392, 230, 72, '234,242,250', 0.68],
+    [256, 188, 116, '255,253,248', 0.92], [198, 198, 86, '252,250,245', 0.88], [318, 200, 88, '252,250,245', 0.88],
+    [232, 152, 78, '255,254,250', 0.94], [286, 160, 72, '255,253,248', 0.92], [164, 178, 66, '250,249,246', 0.82],
+    [352, 182, 64, '248,248,246', 0.80], [260, 128, 56, '255,255,252', 0.92]
   ];
-  for (const [x, y, r, c0, c1] of lobes) {
-    const g = ctx.createRadialGradient(x, y, r * 0.08, x, y, r);
-    g.addColorStop(0, c0);
-    g.addColorStop(0.55, c0.replace(/[\d.]+\)$/, '0.45)'));
-    g.addColorStop(1, c1);
+  for (const [x, y, r, rgb, a] of lobes) {
+    const g = ctx.createRadialGradient(x, y - r * 0.08, r * 0.08, x, y, r);
+    g.addColorStop(0, `rgba(${rgb},${a})`);
+    g.addColorStop(0.56, `rgba(${rgb},${(a * 0.52).toFixed(2)})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -188,23 +192,27 @@ export function createMaterialLibrary(renderer) {
     runwayTex.needsUpdate = true;
   });
 
-  const airTex = buildAviationTexture(maxAniso);
+  const { airTex, airBumpTex } = buildAviationTextures(maxAniso);
   const cloudPuffTex = buildCloudPuffTexture();
-  allTex.push(airTex, runwayTex, cloudPuffTex);
+  allTex.push(airTex, airBumpTex, runwayTex, cloudPuffTex);
 
-  const matte = (color, roughness = 0.66, metalness = 0.16, map = airTex, envInt = 0.85) =>
-    new THREE.MeshStandardMaterial({ color, map, roughness, metalness, envMapIntensity: envInt });
+  const matte = (color, roughness = 0.66, metalness = 0.16, map = airTex, envInt = 0.85, bumpScale = 0) =>
+    new THREE.MeshStandardMaterial({
+      color, map, roughness, metalness, envMapIntensity: envInt,
+      ...(bumpScale > 0 ? { bumpMap: airBumpTex, bumpScale } : {}),
+    });
 
-  const heroUpper = injectHitFlash(matte(0x6b7785, 0.64, 0.18), 'hero');
-  const heroLower = matte(0x98a3b0, 0.68, 0.14);
-  const heroTrim = matte(0x2d4a6e, 0.58, 0.18, null, 0.9);
+  const heroUpper = injectHitFlash(matte(0x75818e, 0.56, 0.28, airTex, 1.05, 0.016), 'hero');
+  const heroLower = matte(0x9ea9b5, 0.62, 0.2, airTex, 0.9, 0.012);
+  const heroTrim = matte(0x3b4856, 0.54, 0.24, airTex, 0.95, 0.012);
   const radomeDark = matte(0x343a44, 0.72, 0.1, null, 0.65);
   const intakeDark = matte(0x141820, 0.92, 0.08, null, 0.3);
   const titaniumNozzle = matte(0x4a4f5a, 0.34, 0.86, null, 1.25);
   const missileWhite = matte(0xdbe1e8, 0.5, 0.14, null, 0.85);
   const ordnanceDark = matte(0x2c323b, 0.56, 0.52, null, 0.9);
   const canopyGlass = new THREE.MeshPhysicalMaterial({
-    color: 0x3b4e5e, metalness: 0.18, roughness: 0.08, clearcoat: 0.9, transparent: true, opacity: 0.68, envMapIntensity: 1.5,
+    color: 0x7b663d, metalness: 0.24, roughness: 0.06, clearcoat: 1.0, clearcoatRoughness: 0.05,
+    transparent: true, opacity: 0.72, envMapIntensity: 1.9,
   });
 
   const bossAirframe = injectHitFlash(matte(0x5b6673, 0.66, 0.2), 'boss');
@@ -229,22 +237,23 @@ export function createMaterialLibrary(renderer) {
       map: beachDiff, normalMap: beachNorm, normalScale: new THREE.Vector2(0.7, 0.7),
       roughness: 0.94, metalness: 0.02, envMapIntensity: 0.35,
     }),
-    coastalForest: matte(0x3a5234, 0.88, 0.02, null, 0.38),
+    coastalForest: matte(0x2f6328, 0.85, 0.02, null, 0.38),
+    radomeWhite: matte(0xeaeef2, 0.52, 0.12, null, 0.7),
     runwayMat: new THREE.MeshStandardMaterial({
       map: runwayTex, normalMap: asphaltNorm, normalScale: new THREE.Vector2(0.65, 0.65),
       roughness: 0.85, metalness: 0.06, envMapIntensity: 0.45,
     }),
     tarmacMat: new THREE.MeshStandardMaterial({
-      map: asphaltDiff, normalMap: asphaltNorm, color: 0x9aa2ab,
+      map: asphaltDiff, normalMap: asphaltNorm, color: 0xa2aab2,
       roughness: 0.88, metalness: 0.06, envMapIntensity: 0.45,
     }),
     concreteMat: new THREE.MeshStandardMaterial({
-      map: concreteDiff, normalMap: concreteNorm, color: 0xcbd0d4,
-      roughness: 0.86, metalness: 0.05, envMapIntensity: 0.48,
+      map: concreteDiff, normalMap: concreteNorm, color: 0xdad8d0,
+      roughness: 0.84, metalness: 0.05, envMapIntensity: 0.52,
     }),
     hangarSteel: new THREE.MeshStandardMaterial({
-      map: hangarDiff, normalMap: hangarNorm, color: 0xb0bac4,
-      roughness: 0.56, metalness: 0.42, envMapIntensity: 0.75,
+      map: hangarDiff, normalMap: hangarNorm, color: 0xd4dae0,
+      roughness: 0.48, metalness: 0.36, envMapIntensity: 0.85,
     }),
     serviceYellow: matte(0xc89a32, 0.55, 0.2, null, 0.7),
     beaconAmber: new THREE.MeshBasicMaterial({ color: 0xffb347 }),
